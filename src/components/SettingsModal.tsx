@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   Cloud,
   Download,
-  KeyRound,
   RefreshCw,
   RotateCcw,
   Save,
@@ -87,8 +86,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-borderSubtle bg-surface p-5 shadow-2xl sm:rounded-3xl">
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-bold text-white">同步與金鑰設定</h2>
-            <p className="text-xs text-slate-400">所有 API Key 僅保存於此裝置瀏覽器，不經過任何第三方伺服器</p>
+            <h2 className="text-lg font-bold text-white">同步與目標設定</h2>
+            <p className="text-xs text-slate-400">設定僅保存於此裝置瀏覽器，不經過任何第三方伺服器</p>
           </div>
           <button
             onClick={onClose}
@@ -109,6 +108,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <label className="mb-1 block text-xs text-slate-400">試算表 ID (Spreadsheet ID)</label>
               <input
                 type="text"
+                placeholder="貼上 Google 試算表網址 /d/ 後面的 ID"
                 value={draft.spreadsheetId}
                 onChange={(e) => setDraft({ ...draft, spreadsheetId: e.target.value })}
                 className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-xs text-white focus:border-strength focus:outline-none"
@@ -148,24 +148,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 上次同步：{new Date(settings.lastSyncedAt).toLocaleString('zh-TW')}
               </p>
             )}
-          </div>
-
-          {/* Gemini API Key */}
-          <div className="rounded-2xl border border-borderSubtle bg-canvas/50 p-4 space-y-2">
-            <div className="flex items-center gap-2 text-sm font-bold text-cardio">
-              <KeyRound className="h-4 w-4" />
-              Gemini 截圖辨識金鑰
-            </div>
-            <input
-              type="password"
-              placeholder="AIza..."
-              value={draft.geminiApiKey}
-              onChange={(e) => setDraft({ ...draft, geminiApiKey: e.target.value })}
-              className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-xs text-white focus:border-cardio focus:outline-none"
-            />
-            <p className="text-[11px] text-slate-400">
-              使用 `gemini-2.5-flash` 解析 Apple Watch 運動結算截圖與 OKOK 體重計畫面。
-            </p>
           </div>
 
           {/* Goals */}

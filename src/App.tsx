@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
-  Camera,
   Cloud,
   Dumbbell,
   Home,
+  Scale,
   Settings,
 } from 'lucide-react';
 import {
@@ -53,7 +53,7 @@ type TabKey = 'home' | 'workout' | 'scale' | 'analysis';
 const NAV_ITEMS: { key: TabKey; label: string; icon: React.FC<{ className?: string }> }[] = [
   { key: 'home', label: '今日總覽', icon: Home },
   { key: 'workout', label: '記錄運動', icon: Dumbbell },
-  { key: 'scale', label: '體重與截圖', icon: Camera },
+  { key: 'scale', label: '體重數據', icon: Scale },
   { key: 'analysis', label: '交叉分析', icon: BarChart3 },
 ];
 
@@ -275,10 +275,8 @@ export function App() {
           {activeTab === 'scale' && (
             <ScaleAndScanPage
               bodyMetrics={bodyMetrics}
-              geminiApiKey={settings.geminiApiKey}
               onAddBodyMetric={handleAddBodyMetric}
               onImportBodyMetrics={handleImportBodyMetrics}
-              onAddCardio={handleAddCardio}
               onOpenSettings={() => setSettingsOpen(true)}
             />
           )}

@@ -24,7 +24,6 @@ const KEYS = {
 export const DEFAULT_SETTINGS: AppSettings = {
   spreadsheetId: '',
   googleClientId: '',
-  geminiApiKey: '',
   targetWeightKg: 75.0,
   targetBodyFatPct: 20.0,
   weeklySetGoalMin: 8,

@@ -1,11 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Camera,
   CheckCircle2,
   FileSpreadsheet,
-  Loader2,
-  Sparkles,
-  Upload,
+  Plus,
+  RefreshCw,
 } from 'lucide-react';
 import {
   Line,
@@ -16,21 +14,13 @@ import {
   YAxis,
   CartesianGrid,
 } from 'recharts';
-import {
-  BodyMetricEntry,
-  CARDIO_TYPES,
-  CardioActivityType,
-  CardioEntry,
-} from '../types/fitness';
-import { analyzeScreenshotWithGemini, ScanResult } from '../services/geminiVision';
+import { BodyMetricEntry } from '../types/fitness';
 import { parseOkokCsvText } from '../services/localStore';
 
 interface ScaleAndScanPageProps {
   bodyMetrics: BodyMetricEntry[];
-  geminiApiKey: string;
   onAddBodyMetric: (entry: BodyMetricEntry) => void;
   onImportBodyMetrics: (entries: BodyMetricEntry[]) => void;
-  onAddCardio: (entry: CardioEntry) => void;
   onOpenSettings: () => void;
 }
 
@@ -51,21 +41,14 @@ const METRIC_OPTIONS: { key: keyof BodyMetricEntry; label: string; unit: string;
 
 export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
   bodyMetrics,
-  geminiApiKey,
   onAddBodyMetric,
   onImportBodyMetrics,
-  onAddCardio,
   onOpenSettings,
 }) => {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const csvInputRef = useRef<HTMLInputElement>(null);
 
-  const [scanning, setScanning] = useState(false);
-  const [scanError, setScanError] = useState<string | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [scanResult, setScanResult] = useState<ScanResult | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
   const [selectedMetric, setSelectedMetric] = useState<keyof BodyMetricEntry>('weightKg');
   const activeMetricInfo = METRIC_OPTIONS.find((m) => m.key === selectedMetric) || METRIC_OPTIONS[0];
 
@@ -75,188 +58,192 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
   );
   const latest = sortedBody[sortedBody.length - 1];
 
-  const handleImageFile = async (file: File) => {
-    setScanError(null);
-    setSuccessMsg(null);
-    setScanResult(null);
-    setPreviewUrl(URL.createObjectURL(file));
-
-    if (!geminiApiKey.trim()) {
-      setScanError('尚未設定 Gemini API Key，請先點擊右上角齒輪填入後即可自動辨識截圖。');
-      return;
-    }
-
-    setScanning(true);
-    try {
-      const result = await analyzeScreenshotWithGemini(file, geminiApiKey);
-      setScanResult(result);
-    } catch (err) {
-      setScanError(err instanceof Error ? err.message : '辨識過程發生錯誤');
-    } finally {
-      setScanning(false);
-    }
-  };
-
-  const handlePaste = (e: React.ClipboardEvent) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (const item of items) {
-      if (item.type.startsWith('image/')) {
-        const file = item.getAsFile();
-        if (file) {
-          handleImageFile(file);
-          break;
-        }
-      }
-    }
-  };
+  // Quick manual entry state
+  const today = new Date().toISOString().slice(0, 10);
+  const [date, setDate] = useState(today);
+  const [time, setTime] = useState('06:30');
+  const [weightKg, setWeightKg] = useState(latest ? String(latest.weightKg) : '');
+  const [bodyFatPct, setBodyFatPct] = useState(latest ? String(latest.bodyFatPct) : '');
+  const [skeletalMuscleKg, setSkeletalMuscleKg] = useState(latest ? String(latest.skeletalMuscleKg) : '');
+  const [waterPct, setWaterPct] = useState(latest ? String(latest.waterPct) : '');
+  const [bmrKcal, setBmrKcal] = useState(latest ? String(latest.bmrKcal) : '');
 
   const handleCsvUpload = async (file: File) => {
+    setErrorMsg(null);
     try {
       const text = await file.text();
       const parsed = parseOkokCsvText(text);
       if (parsed.length === 0) {
-        setScanError('CSV 內找不到符合 OKOK 19 欄位格式的資料列。');
+        setErrorMsg('CSV 內找不到符合 OKOK 19 欄位格式的資料列。');
         return;
       }
       onImportBodyMetrics(parsed);
       setSuccessMsg(`成功匯入 ${parsed.length} 筆 OKOK 體組成紀錄！`);
       setTimeout(() => setSuccessMsg(null), 4000);
     } catch {
-      setScanError('讀取 CSV 檔案失敗。');
+      setErrorMsg('讀取 CSV 檔案失敗。');
     }
   };
 
-  const handleConfirmScanCardio = () => {
-    if (!scanResult || scanResult.kind !== 'cardio') return;
-    const d = scanResult.data;
-    const entry: CardioEntry = {
-      id: `c_ocr_${Date.now()}`,
-      date: d.date || new Date().toISOString().slice(0, 10),
-      time: d.time || '19:30',
-      activityType: (d.activityType as CardioActivityType) || '其他',
-      durationMin: Number(d.durationMin) || 0,
-      activeKcal: Number(d.activeKcal) || 0,
-      totalKcal: d.totalKcal ? Number(d.totalKcal) : undefined,
-      avgHr: d.avgHr ? Number(d.avgHr) : undefined,
-      maxHr: d.maxHr ? Number(d.maxHr) : undefined,
-      distanceKm: d.distanceKm ? Number(d.distanceKm) : undefined,
-      avgPace: d.avgPace,
-      source: 'gemini_ocr',
-    };
-    onAddCardio(entry);
-    setScanResult(null);
-    setPreviewUrl(null);
-    setSuccessMsg(`已儲存 AI 辨識有氧紀錄：${entry.activityType} ${entry.durationMin} 分鐘！`);
-  };
-
-  const handleConfirmScanBody = () => {
-    if (!scanResult || scanResult.kind !== 'body') return;
-    const d = scanResult.data;
-    const date = d.date || new Date().toISOString().slice(0, 10);
-    const time = d.time || '06:00';
+  const handleManualSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    const w = Number(weightKg);
+    if (!w || w <= 0) {
+      setErrorMsg('請填入有效的體重數值。');
+      return;
+    }
+    const bf = Number(bodyFatPct) || latest?.bodyFatPct || 0;
+    const fatMassKg = Number(((w * bf) / 100).toFixed(1));
     const entry: BodyMetricEntry = {
       id: `body_${date}_${time.replace(':', '')}`,
       date,
       time,
-      weightKg: Number(d.weightKg) || latest?.weightKg || 0,
-      bmi: Number(d.bmi) || 0,
-      bodyFatPct: Number(d.bodyFatPct) || 0,
-      fatMassKg: Number(d.fatMassKg) || 0,
-      skeletalMusclePct: Number(d.skeletalMusclePct) || 0,
-      skeletalMuscleKg: Number(d.skeletalMuscleKg) || 0,
-      muscleRatioPct: Number(d.muscleRatioPct) || 0,
-      muscleMassKg: Number(d.muscleMassKg) || 0,
-      visceralFat: Number(d.visceralFat) || 0,
-      waterPct: Number(d.waterPct) || 0,
-      waterKg: Number(d.waterKg) || 0,
-      bmrKcal: Number(d.bmrKcal) || 0,
-      obesityPct: Number(d.obesityPct) || 0,
-      boneMassKg: Number(d.boneMassKg) || 0,
-      proteinPct: Number(d.proteinPct) || 0,
-      leanBodyMassKg: Number(d.leanBodyMassKg) || 0,
-      bodyAge: Number(d.bodyAge) || 0,
+      weightKg: w,
+      bmi: latest?.bmi || 0,
+      bodyFatPct: bf,
+      fatMassKg,
+      skeletalMusclePct: latest?.skeletalMusclePct || 0,
+      skeletalMuscleKg: Number(skeletalMuscleKg) || latest?.skeletalMuscleKg || 0,
+      muscleRatioPct: latest?.muscleRatioPct || 0,
+      muscleMassKg: latest?.muscleMassKg || 0,
+      visceralFat: latest?.visceralFat || 0,
+      waterPct: Number(waterPct) || latest?.waterPct || 0,
+      waterKg: Number(((w * (Number(waterPct) || latest?.waterPct || 0)) / 100).toFixed(1)),
+      bmrKcal: Number(bmrKcal) || latest?.bmrKcal || 0,
+      obesityPct: latest?.obesityPct || 0,
+      boneMassKg: latest?.boneMassKg || 0,
+      proteinPct: latest?.proteinPct || 0,
+      leanBodyMassKg: Number((w - fatMassKg).toFixed(1)),
+      bodyAge: latest?.bodyAge || 0,
     };
     onAddBodyMetric(entry);
-    setScanResult(null);
-    setPreviewUrl(null);
-    setSuccessMsg(`已儲存 AI 辨識體組成紀錄：${entry.weightKg} kg！`);
+    setSuccessMsg(`已儲存體重紀錄：${entry.date} ${entry.weightKg} kg！`);
+    setTimeout(() => setSuccessMsg(null), 3500);
   };
 
   return (
-    <div className="space-y-4 pb-6" onPaste={handlePaste}>
-      {/* AI Screenshot Scanner Card */}
-      <div className="rounded-2xl border border-cardio/30 bg-gradient-to-br from-surface to-elevated p-5 space-y-4">
-        <div className="flex items-start justify-between gap-3">
+    <div className="space-y-4 pb-6">
+      {/* Manual Entry + OKOK CSV Import + Google Sheet Sync */}
+      <div className="rounded-2xl border border-fat/30 bg-gradient-to-br from-surface to-elevated p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-cardio/15 px-2.5 py-0.5 text-[11px] font-bold text-cardio">
-              <Sparkles className="h-3.5 w-3.5" />
-              Gemini 2.5 Flash 截圖辨識
-            </div>
-            <h2 className="mt-2 text-base font-bold text-white">上傳 Apple Watch / OKOK 截圖</h2>
+            <h2 className="text-base font-bold text-white">體重數據管理與匯入</h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              支援手機拍照、相簿上傳，或電腦直接按 Ctrl+V 貼上截圖，辨識後可微調再寫入 Google Sheets。
+              可自行透過 Gemini 整理進 Google Sheets 後一鍵同步，或直接在此手動輸入 / 匯入 OKOK CSV。
             </p>
           </div>
-          {!geminiApiKey && (
+          <div className="flex gap-2">
+            <input
+              ref={csvInputRef}
+              type="file"
+              accept=".csv,.tsv,.txt"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) handleCsvUpload(f);
+              }}
+            />
+            <button
+              onClick={() => csvInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-borderSubtle bg-canvas/70 px-3 py-2 text-xs font-bold text-slate-200 hover:border-fat/50 hover:text-fat"
+            >
+              <FileSpreadsheet className="h-4 w-4 text-fat" />
+              匯入 CSV
+            </button>
             <button
               onClick={onOpenSettings}
-              className="shrink-0 rounded-xl border border-cardio/40 bg-cardio/15 px-3 py-1.5 text-[11px] font-bold text-cardio"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-fat/20 px-3 py-2 text-xs font-bold text-fat hover:bg-fat/30"
             >
-              設定 Key
+              <RefreshCw className="h-3.5 w-3.5" />
+              試算表同步
             </button>
-          )}
-        </div>
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) handleImageFile(f);
-          }}
-        />
-
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center justify-center gap-2 rounded-xl bg-cardio py-3 text-sm font-bold text-canvas hover:opacity-90 active:scale-[0.98]"
-          >
-            <Camera className="h-4 w-4" />
-            選擇 / 拍攝截圖
-          </button>
-
-          <input
-            ref={csvInputRef}
-            type="file"
-            accept=".csv,.tsv,.txt"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) handleCsvUpload(f);
-            }}
-          />
-          <button
-            onClick={() => csvInputRef.current?.click()}
-            className="flex items-center justify-center gap-2 rounded-xl border border-borderSubtle bg-canvas/70 py-3 text-xs font-bold text-slate-200 hover:border-fat/50 hover:text-fat"
-          >
-            <FileSpreadsheet className="h-4 w-4 text-fat" />
-            匯入 OKOK CSV
-          </button>
-        </div>
-
-        {scanning && (
-          <div className="flex items-center gap-2 rounded-xl bg-canvas/70 p-3 text-xs text-strength">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            正在呼叫 Gemini 辨識截圖欄位…
           </div>
-        )}
+        </div>
 
-        {scanError && (
+        <form onSubmit={handleManualSubmit} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">日期</label>
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">時間</label>
+            <input
+              type="time"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">體重 (kg)</label>
+            <input
+              type="number"
+              step="0.05"
+              value={weightKg}
+              onChange={(e) => setWeightKg(e.target.value)}
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm font-bold text-fat"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">體脂率 (%)</label>
+            <input
+              type="number"
+              step="0.1"
+              value={bodyFatPct}
+              onChange={(e) => setBodyFatPct(e.target.value)}
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm font-bold text-cardio"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">骨骼肌重量 (kg)</label>
+            <input
+              type="number"
+              step="0.1"
+              value={skeletalMuscleKg}
+              onChange={(e) => setSkeletalMuscleKg(e.target.value)}
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm font-bold text-strength"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">水分比例 (%)</label>
+            <input
+              type="number"
+              step="0.1"
+              value={waterPct}
+              onChange={(e) => setWaterPct(e.target.value)}
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm text-white"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">基礎代謝 (kcal)</label>
+            <input
+              type="number"
+              step="0.1"
+              value={bmrKcal}
+              onChange={(e) => setBmrKcal(e.target.value)}
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm text-white"
+            />
+          </div>
+          <div className="flex items-end">
+            <button
+              type="submit"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-fat py-2.5 text-xs font-bold text-canvas hover:opacity-90 active:scale-[0.98]"
+            >
+              <Plus className="h-4 w-4" />
+              新增紀錄
+            </button>
+          </div>
+        </form>
+
+        {errorMsg && (
           <div className="rounded-xl border border-alert/30 bg-alert/10 px-3 py-2 text-xs text-alert">
-            {scanError}
+            {errorMsg}
           </div>
         )}
 
@@ -264,173 +251,6 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
           <div className="flex items-center gap-2 rounded-xl border border-fat/30 bg-fat/15 px-3 py-2 text-xs font-semibold text-fat">
             <CheckCircle2 className="h-4 w-4" />
             {successMsg}
-          </div>
-        )}
-
-        {previewUrl && !scanResult && !scanning && (
-          <img
-            src={previewUrl}
-            alt="預覽截圖"
-            className="max-h-56 w-full rounded-xl border border-borderSubtle object-contain bg-canvas"
-          />
-        )}
-
-        {/* Editable OCR Result Form */}
-        {scanResult && scanResult.kind === 'cardio' && (
-          <div className="rounded-2xl border border-strength/30 bg-canvas/80 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-strength">辨識結果：有氧運動（可編輯）</span>
-              <span className="text-[11px] text-slate-400">{scanResult.confidenceNote}</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div>
-                <label className="text-slate-400">類型</label>
-                <select
-                  value={scanResult.data.activityType || '其他'}
-                  onChange={(e) =>
-                    setScanResult({
-                      ...scanResult,
-                      data: { ...scanResult.data, activityType: e.target.value as CardioActivityType },
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg bg-elevated px-2.5 py-2 text-white"
-                >
-                  {CARDIO_TYPES.map((t) => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-slate-400">日期</label>
-                <input
-                  type="date"
-                  value={scanResult.data.date || ''}
-                  onChange={(e) =>
-                    setScanResult({ ...scanResult, data: { ...scanResult.data, date: e.target.value } })
-                  }
-                  className="mt-1 w-full rounded-lg bg-elevated px-2.5 py-2 text-white"
-                />
-              </div>
-              <div>
-                <label className="text-slate-400">時間 (分鐘)</label>
-                <input
-                  type="number"
-                  value={scanResult.data.durationMin ?? ''}
-                  onChange={(e) =>
-                    setScanResult({
-                      ...scanResult,
-                      data: { ...scanResult.data, durationMin: Number(e.target.value) },
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg bg-elevated px-2.5 py-2 text-white"
-                />
-              </div>
-              <div>
-                <label className="text-slate-400">動態卡路里 (kcal)</label>
-                <input
-                  type="number"
-                  value={scanResult.data.activeKcal ?? ''}
-                  onChange={(e) =>
-                    setScanResult({
-                      ...scanResult,
-                      data: { ...scanResult.data, activeKcal: Number(e.target.value) },
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg bg-elevated px-2.5 py-2 text-white"
-                />
-              </div>
-              <div>
-                <label className="text-slate-400">平均心率 (bpm)</label>
-                <input
-                  type="number"
-                  value={scanResult.data.avgHr ?? ''}
-                  onChange={(e) =>
-                    setScanResult({
-                      ...scanResult,
-                      data: { ...scanResult.data, avgHr: Number(e.target.value) },
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg bg-elevated px-2.5 py-2 text-white"
-                />
-              </div>
-              <div>
-                <label className="text-slate-400">距離 (km)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={scanResult.data.distanceKm ?? ''}
-                  onChange={(e) =>
-                    setScanResult({
-                      ...scanResult,
-                      data: { ...scanResult.data, distanceKm: Number(e.target.value) },
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg bg-elevated px-2.5 py-2 text-white"
-                />
-              </div>
-            </div>
-            <button
-              onClick={handleConfirmScanCardio}
-              className="w-full rounded-xl bg-fat py-2.5 text-xs font-bold text-canvas"
-            >
-              確認寫入紀錄
-            </button>
-          </div>
-        )}
-
-        {scanResult && scanResult.kind === 'body' && (
-          <div className="rounded-2xl border border-fat/30 bg-canvas/80 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-fat">辨識結果：OKOK 體組成（可編輯）</span>
-              <span className="text-[11px] text-slate-400">{scanResult.confidenceNote}</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-xs">
-              <div>
-                <label className="text-slate-400">體重 kg</label>
-                <input
-                  type="number"
-                  step="0.05"
-                  value={scanResult.data.weightKg ?? ''}
-                  onChange={(e) =>
-                    setScanResult({ ...scanResult, data: { ...scanResult.data, weightKg: Number(e.target.value) } })
-                  }
-                  className="mt-1 w-full rounded-lg bg-elevated px-2 py-1.5 text-white"
-                />
-              </div>
-              <div>
-                <label className="text-slate-400">體脂 %</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={scanResult.data.bodyFatPct ?? ''}
-                  onChange={(e) =>
-                    setScanResult({ ...scanResult, data: { ...scanResult.data, bodyFatPct: Number(e.target.value) } })
-                  }
-                  className="mt-1 w-full rounded-lg bg-elevated px-2 py-1.5 text-white"
-                />
-              </div>
-              <div>
-                <label className="text-slate-400">骨骼肌 kg</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={scanResult.data.skeletalMuscleKg ?? ''}
-                  onChange={(e) =>
-                    setScanResult({
-                      ...scanResult,
-                      data: { ...scanResult.data, skeletalMuscleKg: Number(e.target.value) },
-                    })
-                  }
-                  className="mt-1 w-full rounded-lg bg-elevated px-2 py-1.5 text-white"
-                />
-              </div>
-            </div>
-            <button
-              onClick={handleConfirmScanBody}
-              className="w-full rounded-xl bg-fat py-2.5 text-xs font-bold text-canvas"
-            >
-              確認寫入紀錄
-            </button>
           </div>
         )}
       </div>

@@ -155,7 +155,6 @@ export interface WorkoutTemplate {
 export interface AppSettings {
   spreadsheetId: string;
   googleClientId: string;
-  geminiApiKey: string;
   targetWeightKg: number;
   targetBodyFatPct: number;
   weeklySetGoalMin: number;

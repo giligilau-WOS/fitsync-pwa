@@ -679,18 +679,14 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
       ) : (
         /* Cardio Logging Mode */
         <div className="space-y-4">
-          <button
-            onClick={onJumpToScan}
-            className="flex w-full items-center justify-between rounded-2xl border border-cardio/40 bg-cardio/15 p-4 text-left transition hover:bg-cardio/25"
-          >
+          <div className="flex w-full items-center justify-between rounded-2xl border border-cardio/30 bg-cardio/10 p-4 text-left">
             <div>
-              <p className="text-sm font-bold text-white">有 Apple Watch 運動截圖嗎？</p>
-              <p className="mt-0.5 text-xs text-slate-300">上傳給 Gemini 自動辨識時間、卡路里、心率與距離</p>
+              <p className="text-sm font-bold text-white">有氧紀錄同步說明</p>
+              <p className="mt-0.5 text-xs text-slate-300">
+                可在此快速新增，或用 Gemini 整理 Apple Watch 數據寫入 Google Sheets「Cardio_Log」後同步。
+              </p>
             </div>
-            <div className="rounded-xl bg-cardio p-2.5 text-canvas">
-              <Camera className="h-5 w-5" />
-            </div>
-          </button>
+          </div>
 
           <form onSubmit={handleSaveCardio} className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-4">
             <h3 className="text-sm font-bold text-white">手動新增有氧紀錄</h3>

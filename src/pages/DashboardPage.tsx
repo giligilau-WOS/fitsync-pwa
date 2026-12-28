@@ -181,14 +181,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       {/* Quick Actions */}
       <div className="grid grid-cols-3 gap-3">
         <button
-          onClick={() => onNavigate('scale', 'scan')}
+          onClick={() => onNavigate('workout', 'cardio')}
           className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-cardio/30 bg-cardio/10 p-4 text-center transition hover:bg-cardio/20 active:scale-95"
         >
           <div className="rounded-xl bg-cardio/20 p-2.5 text-cardio">
-            <Camera className="h-5 w-5" />
+            <Flame className="h-5 w-5" />
           </div>
-          <span className="text-xs font-bold text-slate-100">AI 辨識截圖</span>
-          <span className="text-[10px] text-slate-400">Watch / 體重計</span>
+          <span className="text-xs font-bold text-slate-100">記錄有氧</span>
+          <span className="text-[10px] text-slate-400">慢跑 / 羽球 / 單車</span>
         </button>
 
         <button
