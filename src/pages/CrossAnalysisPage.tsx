@@ -17,6 +17,7 @@ import {
   ALL_MUSCLES,
   BodyMetricEntry,
   CardioEntry,
+  DietEntry,
   StrengthSetEntry,
   calculateEffectiveSets,
   calculateNextDayDeltas,
@@ -24,6 +25,7 @@ import {
 import {
   computeAerobicEfficiencySeries,
   computeDerivedBodySeries,
+  computeNutritionCrossAnalysis,
   computeRecompSummary,
   computeRelativeStrengthSeries,
 } from '../utils/advancedMetrics';
@@ -32,6 +34,7 @@ interface CrossAnalysisPageProps {
   bodyMetrics: BodyMetricEntry[];
   cardioEntries: CardioEntry[];
   strengthSets: StrengthSetEntry[];
+  dietEntries: DietEntry[];
   targetWeightKg: number;
   targetBodyFatPct: number;
   heightCm?: number;
@@ -43,6 +46,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
   bodyMetrics,
   cardioEntries,
   strengthSets,
+  dietEntries,
   targetWeightKg,
   targetBodyFatPct,
   heightCm,
@@ -128,6 +132,12 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
   const nextDayDeltas = useMemo(
     () => calculateNextDayDeltas(bodyMetrics, cardioEntries, strengthSets),
     [bodyMetrics, cardioEntries, strengthSets],
+  );
+
+  // Nutrition daily cross-analysis (calorie balance, protein/kg, sodium vs next-day water)
+  const nutritionSeries = useMemo(
+    () => computeNutritionCrossAnalysis(dietEntries, bodyMetrics, cardioEntries),
+    [dietEntries, bodyMetrics, cardioEntries],
   );
 
   return (
@@ -608,6 +618,87 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
             </tbody>
           </table>
         </div>
+      </div>
+      {/* Nutrition Balance & Sodium Water Retention Analysis */}
+      <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-white">飲食熱量平衡 × 蛋白質 × 高鈉水腫追蹤</h2>
+          <p className="text-[11px] text-slate-400">
+            估算平衡 = 攝取 − (BMR + 有氧)；減脂期蛋白建議 1.4–2.0 g/kg；鈉 ≥ 2,300mg 需留意隔日水分波動
+          </p>
+        </div>
+
+        {nutritionSeries.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-borderSubtle py-8 text-center text-xs text-slate-500">
+            尚無飲食紀錄，新增至「Diet_Log」並同步後即可自動分析每日熱量赤字與高鈉水腫。
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-borderSubtle text-slate-400">
+                  <th className="py-2 pr-2">日期</th>
+                  <th className="px-2 py-2 text-right">攝取 kcal</th>
+                  <th className="px-2 py-2 text-right">蛋白 (g/kg)</th>
+                  <th className="px-2 py-2 text-right">鈉 mg</th>
+                  <th className="px-2 py-2 text-right">估計平衡</th>
+                  <th className="py-2 pl-2 text-right">隔日體重</th>
+                </tr>
+              </thead>
+              <tbody>
+                {nutritionSeries.slice(0, 10).map((row) => (
+                  <tr key={row.date} className="border-b border-borderSubtle/50 last:border-0">
+                    <td className="py-2.5 pr-2 font-semibold text-slate-100">{row.date}</td>
+                    <td className="px-2 py-2.5 text-right font-semibold text-white">
+                      {row.intakeKcal.toLocaleString()}
+                    </td>
+                    <td className="px-2 py-2.5 text-right font-bold text-strength">
+                      {row.proteinG}g
+                      {row.proteinPerKg !== null && (
+                        <span className="ml-1 text-[10px] font-normal text-slate-400">
+                          ({row.proteinPerKg})
+                        </span>
+                      )}
+                    </td>
+                    <td
+                      className={`px-2 py-2.5 text-right font-semibold ${
+                        row.sodiumMg >= 2300 ? 'text-amber-300' : 'text-slate-300'
+                      }`}
+                    >
+                      {row.sodiumMg > 0 ? row.sodiumMg.toLocaleString() : '--'}
+                    </td>
+                    <td
+                      className={`px-2 py-2.5 text-right font-bold ${
+                        row.estimatedBalanceKcal === null
+                          ? 'text-slate-600'
+                          : row.estimatedBalanceKcal <= 0
+                          ? 'text-fat'
+                          : 'text-alert'
+                      }`}
+                    >
+                      {row.estimatedBalanceKcal === null
+                        ? '--'
+                        : `${row.estimatedBalanceKcal > 0 ? '+' : ''}${row.estimatedBalanceKcal}`}
+                    </td>
+                    <td
+                      className={`py-2.5 pl-2 text-right font-semibold ${
+                        row.nextDayWeightDelta === null
+                          ? 'text-slate-600'
+                          : row.nextDayWeightDelta <= 0
+                          ? 'text-fat'
+                          : 'text-amber-300'
+                      }`}
+                    >
+                      {row.nextDayWeightDelta === null
+                        ? '--'
+                        : `${row.nextDayWeightDelta > 0 ? '+' : ''}${row.nextDayWeightDelta} kg`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

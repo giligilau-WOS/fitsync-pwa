@@ -7,11 +7,13 @@ import {
   RefreshCw,
   Scale,
   Settings,
+  Utensils,
 } from 'lucide-react';
 import {
   AppSettings,
   BodyMetricEntry,
   CardioEntry,
+  DietEntry,
   ExerciseDefinition,
   PendingSyncItem,
   StrengthSetEntry,
@@ -23,6 +25,7 @@ import {
   loadBodyMetrics,
   loadCardioEntries,
   loadCustomExercises,
+  loadDietEntries,
   loadPendingSync,
   loadSettings,
   loadStrengthSets,
@@ -31,6 +34,7 @@ import {
   saveBodyMetrics,
   saveCardioEntries,
   saveCustomExercises,
+  saveDietEntries,
   savePendingSync,
   saveSettings,
   saveStrengthSets,
@@ -38,6 +42,7 @@ import {
 import {
   appendBodyMetricRow,
   appendCardioRow,
+  appendDietRow,
   appendStrengthRows,
   getCachedGoogleToken,
   pullAllFromGoogleSheets,
@@ -47,14 +52,16 @@ import {
 import { DashboardPage } from './pages/DashboardPage';
 import { WorkoutPage } from './pages/WorkoutPage';
 import { ScaleAndScanPage } from './pages/ScaleAndScanPage';
+import { DietPage } from './pages/DietPage';
 import { CrossAnalysisPage } from './pages/CrossAnalysisPage';
 import { SettingsModal } from './components/SettingsModal';
 
-type TabKey = 'home' | 'workout' | 'scale' | 'analysis';
+type TabKey = 'home' | 'workout' | 'diet' | 'scale' | 'analysis';
 
 const NAV_ITEMS: { key: TabKey; label: string; icon: React.FC<{ className?: string }> }[] = [
   { key: 'home', label: '今日總覽', icon: Home },
   { key: 'workout', label: '記錄運動', icon: Dumbbell },
+  { key: 'diet', label: '飲食紀錄', icon: Utensils },
   { key: 'scale', label: '體重數據', icon: Scale },
   { key: 'analysis', label: '交叉分析', icon: BarChart3 },
 ];
@@ -67,6 +74,7 @@ export function App() {
   const [bodyMetrics, setBodyMetrics] = useState<BodyMetricEntry[]>(() => loadBodyMetrics());
   const [cardioEntries, setCardioEntries] = useState<CardioEntry[]>(() => loadCardioEntries());
   const [strengthSets, setStrengthSets] = useState<StrengthSetEntry[]>(() => loadStrengthSets());
+  const [dietEntries, setDietEntries] = useState<DietEntry[]>(() => loadDietEntries());
   const [exercises, setExercises] = useState<ExerciseDefinition[]>(() => loadAllExercises());
   const [templates] = useState<WorkoutTemplate[]>(() => loadTemplates());
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
@@ -85,6 +93,10 @@ export function App() {
   useEffect(() => {
     saveStrengthSets(strengthSets);
   }, [strengthSets]);
+
+  useEffect(() => {
+    saveDietEntries(dietEntries);
+  }, [dietEntries]);
 
   const handleNavigate = (tab: TabKey, subMode?: 'strength' | 'cardio' | 'scan') => {
     setActiveTab(tab);
@@ -126,6 +138,7 @@ export function App() {
       setBodyMetrics(pulled.bodyMetrics);
       setCardioEntries(pulled.cardio);
       setStrengthSets(pulled.strength);
+      setDietEntries(pulled.diet);
       const nextSettings: AppSettings = {
         ...currentSettings,
         spreadsheetId: sid,
@@ -135,7 +148,7 @@ export function App() {
       handleSaveSettings(nextSettings);
       setSyncNotice({
         kind: 'ok',
-        text: `已更新資料：體重 ${pulled.bodyMetrics.length} 筆、有氧 ${pulled.cardio.length} 筆、重訓 ${pulled.strength.length} 組`,
+        text: `已更新：體重 ${pulled.bodyMetrics.length}、有氧 ${pulled.cardio.length}、重訓 ${pulled.strength.length} 組、飲食 ${pulled.diet.length} 餐`,
       });
       setTimeout(() => setSyncNotice(null), 4500);
     } catch (err) {
@@ -157,6 +170,8 @@ export function App() {
         await appendBodyMetricRow(settings.spreadsheetId, token, item.payload as BodyMetricEntry);
       } else if (item.type === 'cardio') {
         await appendCardioRow(settings.spreadsheetId, token, item.payload as CardioEntry);
+      } else if (item.type === 'diet') {
+        await appendDietRow(settings.spreadsheetId, token, item.payload as DietEntry);
       } else if (item.type === 'strength') {
         strengthBatch.push(item.payload as StrengthSetEntry);
       }
@@ -170,7 +185,9 @@ export function App() {
   };
 
   const handleAddBodyMetric = (entry: BodyMetricEntry) => {
-    setBodyMetrics((prev) => [...prev.filter((p) => p.id !== entry.id), entry].sort((a, b) => a.date.localeCompare(b.date)));
+    setBodyMetrics((prev) =>
+      [...prev.filter((p) => p.id !== entry.id), entry].sort((a, b) => a.date.localeCompare(b.date)),
+    );
     setPendingSync(enqueuePendingSync('body', entry));
   };
 
@@ -185,6 +202,11 @@ export function App() {
   const handleAddCardio = (entry: CardioEntry) => {
     setCardioEntries((prev) => [entry, ...prev]);
     setPendingSync(enqueuePendingSync('cardio', entry));
+  };
+
+  const handleAddDiet = (entry: DietEntry) => {
+    setDietEntries((prev) => [entry, ...prev]);
+    setPendingSync(enqueuePendingSync('diet', entry));
   };
 
   const handleAddStrengthSets = (newSets: StrengthSetEntry[]) => {
@@ -207,8 +229,14 @@ export function App() {
     setBodyMetrics(loadBodyMetrics());
     setCardioEntries(loadCardioEntries());
     setStrengthSets(loadStrengthSets());
+    setDietEntries(loadDietEntries());
     setPendingSync([]);
   };
+
+  const latestWeightKg =
+    bodyMetrics.length > 0
+      ? [...bodyMetrics].sort((a, b) => b.date.localeCompare(a.date))[0].weightKg
+      : 0;
 
   const currentTitle = NAV_ITEMS.find((n) => n.key === activeTab)?.label || 'FitSync';
 
@@ -220,7 +248,7 @@ export function App() {
           <img src="./icon.svg" alt="FitSync" className="h-9 w-9 rounded-xl" />
           <div>
             <h1 className="text-base font-extrabold tracking-tight text-white">FitSync</h1>
-            <p className="text-[11px] text-slate-400">減重 × 肌力追蹤 PWA</p>
+            <p className="text-[11px] text-slate-400">減重 × 飲食 × 肌力追蹤</p>
           </div>
         </div>
 
@@ -251,7 +279,7 @@ export function App() {
         >
           <span className="flex items-center gap-2">
             <Cloud className="h-4 w-4 text-fat" />
-            {pendingSync.length > 0 ? `待同步 (${pendingSync.length})` : '雲端與金鑰設定'}
+            {pendingSync.length > 0 ? `待同步 (${pendingSync.length})` : '雲端與目標設定'}
           </span>
           <Settings className="h-4 w-4 text-slate-400" />
         </button>
@@ -334,6 +362,20 @@ export function App() {
             />
           )}
 
+          {activeTab === 'diet' && (
+            <DietPage
+              dietEntries={dietEntries}
+              dailyCalorieGoal={settings.dailyCalorieGoal}
+              dailyProteinGoalG={settings.dailyProteinGoalG}
+              latestWeightKg={latestWeightKg}
+              onAddDiet={handleAddDiet}
+              onRefresh={() => {
+                handleSyncPull().catch(() => {});
+              }}
+              isSyncing={isSyncing}
+            />
+          )}
+
           {activeTab === 'scale' && (
             <ScaleAndScanPage
               bodyMetrics={bodyMetrics}
@@ -348,6 +390,7 @@ export function App() {
               bodyMetrics={bodyMetrics}
               cardioEntries={cardioEntries}
               strengthSets={strengthSets}
+              dietEntries={dietEntries}
               targetWeightKg={settings.targetWeightKg}
               targetBodyFatPct={settings.targetBodyFatPct}
               heightCm={settings.heightCm}
@@ -358,8 +401,8 @@ export function App() {
         </main>
       </div>
 
-      {/* Mobile Bottom 4-Tab Navigation */}
-      <nav className="safe-pb fixed bottom-0 left-0 right-0 z-40 grid grid-cols-4 border-t border-borderSubtle bg-surface/95 px-2 pt-2 backdrop-blur-md md:hidden">
+      {/* Mobile Bottom 5-Tab Navigation */}
+      <nav className="safe-pb fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-borderSubtle bg-surface/95 px-1 pt-2 backdrop-blur-md md:hidden">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.key;
@@ -372,7 +415,7 @@ export function App() {
               }`}
             >
               <Icon className="h-5 w-5" />
-              <span className="text-[11px] font-semibold">{item.label}</span>
+              <span className="text-[10px] font-semibold">{item.label}</span>
             </button>
           );
         })}

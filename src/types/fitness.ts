@@ -8,6 +8,31 @@ export type BandLevel = '極輕' | '輕' | '中' | '重' | '特重';
 
 export type CardioActivityType = '慢跑' | '羽球' | '室內健身車' | '橢圓機' | '其他';
 
+export type MealType = '早餐' | '午餐' | '晚餐' | '點心' | '飲料' | '宵夜';
+
+export type DietConfidence = '高' | '中' | '低';
+
+export const DIET_HEADERS = [
+  'id',
+  'date',
+  'time',
+  'meal_type',
+  'food_name',
+  'portion_note',
+  'calories_kcal',
+  'protein_g',
+  'carbs_g',
+  'fat_g',
+  'fiber_g',
+  'sugar_g',
+  'sodium_mg',
+  'confidence',
+  'source',
+  'notes',
+] as const;
+
+export const MEAL_TYPES: MealType[] = ['早餐', '午餐', '晚餐', '點心', '飲料', '宵夜'];
+
 export const OKOK_HEADERS = [
   '日期',
   '時間',
@@ -152,12 +177,33 @@ export interface WorkoutTemplate {
   description: string;
 }
 
+export interface DietEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  mealType: MealType;
+  foodName: string;
+  portionNote?: string;
+  caloriesKcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  fiberG?: number;
+  sugarG?: number;
+  sodiumMg?: number;
+  confidence?: DietConfidence;
+  source: 'gemini_photo' | 'manual';
+  notes?: string;
+}
+
 export interface AppSettings {
   spreadsheetId: string;
   googleClientId: string;
   targetWeightKg: number;
   targetBodyFatPct: number;
   heightCm?: number;
+  dailyCalorieGoal: number;
+  dailyProteinGoalG: number;
   weeklySetGoalMin: number;
   weeklySetGoalMax: number;
   lastSyncedAt?: string;
@@ -166,8 +212,8 @@ export interface AppSettings {
 
 export interface PendingSyncItem {
   id: string;
-  type: 'body' | 'cardio' | 'strength';
-  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry;
+  type: 'body' | 'cardio' | 'strength' | 'diet';
+  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry | DietEntry;
   createdAt: string;
 }
 

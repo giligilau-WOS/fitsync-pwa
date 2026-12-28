@@ -1,4 +1,4 @@
-import { BodyMetricEntry, CardioEntry, StrengthSetEntry } from '../types/fitness';
+import { BodyMetricEntry, CardioEntry, DietEntry, StrengthSetEntry } from '../types/fitness';
 
 export interface DerivedBodyPoint {
   date: string;
@@ -341,4 +341,78 @@ export function computeRelativeStrengthSeries(
       weightKg: w,
     };
   });
+}
+
+export interface NutritionDailySummary {
+  date: string;
+  intakeKcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  sodiumMg: number;
+  proteinPerKg: number | null;
+  estimatedBalanceKcal: number | null; // intake - (BMR + cardio)
+  nextDayWeightDelta: number | null;
+  nextDayWaterPctDelta: number | null;
+}
+
+/**
+ * Cross-analyze daily nutrition intake against BMR, cardio active calories,
+ * body weight (protein g/kg), and next-day weight/water retention (sodium check).
+ */
+export function computeNutritionCrossAnalysis(
+  dietEntries: DietEntry[],
+  bodyMetrics: BodyMetricEntry[],
+  cardioEntries: CardioEntry[],
+): NutritionDailySummary[] {
+  const byDate = new Map<string, { kcal: number; p: number; c: number; f: number; na: number }>();
+  for (const d of dietEntries) {
+    const cur = byDate.get(d.date) || { kcal: 0, p: 0, c: 0, f: 0, na: 0 };
+    cur.kcal += d.caloriesKcal;
+    cur.p += d.proteinG;
+    cur.c += d.carbsG;
+    cur.f += d.fatG;
+    cur.na += d.sodiumMg || 0;
+    byDate.set(d.date, cur);
+  }
+
+  const cardioByDate = new Map<string, number>();
+  for (const c of cardioEntries) {
+    cardioByDate.set(c.date, (cardioByDate.get(c.date) || 0) + c.activeKcal);
+  }
+
+  const bodyByDate = new Map(bodyMetrics.map((b) => [b.date, b]));
+
+  return [...byDate.keys()]
+    .sort((a, b) => b.localeCompare(a))
+    .map((date) => {
+      const vals = byDate.get(date)!;
+      const body =
+        bodyByDate.get(date) ||
+        bodyMetrics
+          .filter((b) => b.date <= date)
+          .sort((a, b) => b.date.localeCompare(a.date))[0];
+      const weightKg = body?.weightKg || 0;
+      const bmr = body?.bmrKcal || 0;
+      const cardioKcal = cardioByDate.get(date) || 0;
+
+      const nextDate = new Date(new Date(date).getTime() + 86400000).toISOString().slice(0, 10);
+      const currExact = bodyByDate.get(date);
+      const nextExact = bodyByDate.get(nextDate);
+
+      return {
+        date,
+        intakeKcal: Math.round(vals.kcal),
+        proteinG: round1(vals.p),
+        carbsG: round1(vals.c),
+        fatG: round1(vals.f),
+        sodiumMg: Math.round(vals.na),
+        proteinPerKg: weightKg > 0 ? round2(vals.p / weightKg) : null,
+        estimatedBalanceKcal: bmr > 0 ? Math.round(vals.kcal - (bmr + cardioKcal)) : null,
+        nextDayWeightDelta:
+          currExact && nextExact ? round2(nextExact.weightKg - currExact.weightKg) : null,
+        nextDayWaterPctDelta:
+          currExact && nextExact ? round2(nextExact.waterPct - currExact.waterPct) : null,
+      };
+    });
 }

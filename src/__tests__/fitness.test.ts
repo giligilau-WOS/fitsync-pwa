@@ -137,3 +137,36 @@ describe('Advanced Derived Metrics', () => {
     expect(rel[0].relative1Rm).toBeGreaterThan(0.4);
   });
 });
+
+import { parseDietRows } from '../services/googleSheets';
+import { computeNutritionCrossAnalysis } from '../utils/advancedMetrics';
+
+describe('Diet_Log Parsing & Nutrition Cross-Analysis', () => {
+  it('parses Diet_Log rows with macros, sodium, and confidence', () => {
+    const rows = [
+      ['d_20261228_1230', '2026-12-28', '12:30', '午餐', '雞胸肉便當（半飯）', '雞胸150g+半碗飯', '580', '42', '55', '18', '5', '3', '950', '中', 'gemini_photo', '去皮'],
+    ];
+    const parsed = parseDietRows(rows);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].caloriesKcal).toBe(580);
+    expect(parsed[0].proteinG).toBe(42);
+    expect(parsed[0].sodiumMg).toBe(950);
+    expect(parsed[0].confidence).toBe('中');
+    expect(parsed[0].source).toBe('gemini_photo');
+  });
+
+  it('computes daily calorie balance and protein g/kg cleanly', () => {
+    const diet = parseDietRows([
+      ['d_1', '2026-05-12', '12:00', '午餐', '健康餐盒', '', '650', '45', '60', '20', '', '', '1200', '中', 'gemini_photo', ''],
+      ['d_2', '2026-05-12', '19:00', '晚餐', '鮭魚定食', '', '750', '40', '65', '30', '', '', '1400', '中', 'gemini_photo', ''],
+    ]);
+    const analysis = computeNutritionCrossAnalysis(diet, SEED_BODY_METRICS, SEED_CARDIO);
+    expect(analysis).toHaveLength(1);
+    expect(analysis[0].intakeKcal).toBe(1400);
+    expect(analysis[0].proteinG).toBe(85);
+    expect(analysis[0].sodiumMg).toBe(2600);
+    expect(analysis[0].proteinPerKg).toBeGreaterThan(1);
+    expect(analysis[0].estimatedBalanceKcal).toBeLessThan(0);
+    expect(analysis[0].nextDayWeightDelta).not.toBeNull();
+  });
+});

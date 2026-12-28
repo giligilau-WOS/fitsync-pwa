@@ -1,14 +1,18 @@
 import {
+  BandLevel,
   BodyMetricEntry,
   CARDIO_HEADERS,
   CardioActivityType,
   CardioEntry,
+  DIET_HEADERS,
+  DietConfidence,
+  DietEntry,
   EquipmentType,
+  MealType,
   MuscleGroup,
   STRENGTH_HEADERS,
   StrengthSetEntry,
   WorkoutScene,
-  BandLevel,
   bodyMetricToOkokRow,
   parseNumber,
   parseOkokRow,
@@ -106,6 +110,7 @@ export async function ensureWorkoutTabsExist(spreadsheetId: string, token: strin
   const requiredTabs = [
     { title: 'Cardio_Log', headers: [...CARDIO_HEADERS] },
     { title: 'Strength_Log', headers: [...STRENGTH_HEADERS] },
+    { title: 'Diet_Log', headers: [...DIET_HEADERS] },
     { title: 'Workout_Templates', headers: ['template_id', 'template_name', 'scene', 'muscle_groups', 'exercises_json'] },
   ];
 
@@ -134,6 +139,33 @@ export async function ensureWorkoutTabsExist(spreadsheetId: string, token: strin
   }
 }
 
+export function parseDietRows(rows: string[][]): DietEntry[] {
+  return rows
+    .filter((r) => r.length >= 7 && r[0] && r[0] !== 'id')
+    .map((r) => ({
+      id: r[0] || `d_${r[1]}_${r[2]}`,
+      date: (r[1] || '').replace(/\//g, '-'),
+      time: r[2] || '12:00',
+      mealType: (r[3] as MealType) || '午餐',
+      foodName: r[4] || '',
+      portionNote: r[5] || undefined,
+      caloriesKcal: parseNumber(r[6]),
+      proteinG: parseNumber(r[7]),
+      carbsG: parseNumber(r[8]),
+      fatG: parseNumber(r[9]),
+      fiberG: r[10] ? parseNumber(r[10]) : undefined,
+      sugarG: r[11] ? parseNumber(r[11]) : undefined,
+      sodiumMg: r[12] ? parseNumber(r[12]) : undefined,
+      confidence: (r[13] as DietConfidence) || undefined,
+      source: (r[14] === 'gemini_photo' ? 'gemini_photo' : 'manual') as 'gemini_photo' | 'manual',
+      notes: r[15] || undefined,
+    }))
+    .sort((a, b) => {
+      const cmp = b.date.localeCompare(a.date);
+      return cmp !== 0 ? cmp : b.time.localeCompare(a.time);
+    });
+}
+
 export async function pullAllFromGoogleSheets(
   spreadsheetId: string,
   token: string,
@@ -141,13 +173,15 @@ export async function pullAllFromGoogleSheets(
   bodyMetrics: BodyMetricEntry[];
   cardio: CardioEntry[];
   strength: StrengthSetEntry[];
+  diet: DietEntry[];
 }> {
   await ensureWorkoutTabsExist(spreadsheetId, token);
 
-  const [bodyRes, cardioRes, strengthRes] = await Promise.all([
+  const [bodyRes, cardioRes, strengthRes, dietRes] = await Promise.all([
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Sheet1!A4:S`, token),
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Cardio_Log!A2:N`, token),
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Strength_Log!A2:R`, token),
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Diet_Log!A2:P`, token),
   ]);
 
   const bodyMetrics: BodyMetricEntry[] = [];
@@ -157,10 +191,10 @@ export async function pullAllFromGoogleSheets(
   }
 
   const cardio: CardioEntry[] = (cardioRes.values || [])
-    .filter((r: string[]) => r.length >= 5)
+    .filter((r: string[]) => r.length >= 5 && r[0] && r[0] !== 'id')
     .map((r: string[]) => ({
       id: r[0] || `c_${r[1]}_${r[2]}`,
-      date: r[1],
+      date: (r[1] || '').replace(/\//g, '-'),
       time: r[2] || '00:00',
       activityType: (r[3] as CardioActivityType) || '其他',
       durationMin: parseNumber(r[4]),
@@ -176,11 +210,11 @@ export async function pullAllFromGoogleSheets(
     }));
 
   const strength: StrengthSetEntry[] = (strengthRes.values || [])
-    .filter((r: string[]) => r.length >= 13)
+    .filter((r: string[]) => r.length >= 13 && r[0] && r[0] !== 'id')
     .map((r: string[]) => ({
       id: r[0],
       sessionId: r[1],
-      date: r[2],
+      date: (r[2] || '').replace(/\//g, '-'),
       scene: (r[3] as WorkoutScene) || '健身房',
       equipmentType: (r[4] as EquipmentType) || '機械式',
       exerciseId: r[5],
@@ -198,10 +232,13 @@ export async function pullAllFromGoogleSheets(
       notes: r[17] || undefined,
     }));
 
+  const diet = parseDietRows(dietRes.values || []);
+
   return {
     bodyMetrics: bodyMetrics.sort((a, b) => a.date.localeCompare(b.date)),
     cardio: cardio.sort((a, b) => b.date.localeCompare(a.date)),
     strength,
+    diet,
   };
 }
 
@@ -274,11 +311,13 @@ export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<{
   bodyMetrics: BodyMetricEntry[];
   cardio: CardioEntry[];
   strength: StrengthSetEntry[];
+  diet: DietEntry[];
 }> {
-  const [bodyRows, cardioRows, strengthRows] = await Promise.all([
+  const [bodyRows, cardioRows, strengthRows, dietRows] = await Promise.all([
     fetchSheetCsv(spreadsheetId, 'Sheet1'),
     fetchSheetCsv(spreadsheetId, 'Cardio_Log'),
     fetchSheetCsv(spreadsheetId, 'Strength_Log'),
+    fetchSheetCsv(spreadsheetId, 'Diet_Log').catch(() => [] as string[][]),
   ]);
 
   const bodyMetrics: BodyMetricEntry[] = [];
@@ -331,10 +370,13 @@ export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<{
       notes: r[17] || undefined,
     }));
 
+  const diet = parseDietRows(dietRows.slice(1));
+
   return {
     bodyMetrics: bodyMetrics.sort((a, b) => a.date.localeCompare(b.date)),
     cardio: cardio.sort((a, b) => b.date.localeCompare(a.date)),
     strength,
+    diet,
   };
 }
 
@@ -376,6 +418,39 @@ export async function appendCardioRow(
   ];
   await sheetsFetch(
     `${SHEETS_BASE}/${spreadsheetId}/values/Cardio_Log!A:N:append?valueInputOption=USER_ENTERED`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify({ values: [row] }),
+    },
+  );
+}
+
+export async function appendDietRow(
+  spreadsheetId: string,
+  token: string,
+  entry: DietEntry,
+): Promise<void> {
+  const row = [
+    entry.id,
+    entry.date,
+    entry.time,
+    entry.mealType,
+    entry.foodName,
+    entry.portionNote ?? '',
+    entry.caloriesKcal,
+    entry.proteinG,
+    entry.carbsG,
+    entry.fatG,
+    entry.fiberG ?? '',
+    entry.sugarG ?? '',
+    entry.sodiumMg ?? '',
+    entry.confidence ?? '',
+    entry.source,
+    entry.notes ?? '',
+  ];
+  await sheetsFetch(
+    `${SHEETS_BASE}/${spreadsheetId}/values/Diet_Log!A:P:append?valueInputOption=USER_ENTERED`,
     token,
     {
       method: 'POST',

@@ -2,6 +2,7 @@ import {
   AppSettings,
   BodyMetricEntry,
   CardioEntry,
+  DietEntry,
   ExerciseDefinition,
   PendingSyncItem,
   StrengthSetEntry,
@@ -14,6 +15,7 @@ const KEYS = {
   body: 'fitsync_body_v1',
   cardio: 'fitsync_cardio_v1',
   strength: 'fitsync_strength_v1',
+  diet: 'fitsync_diet_v1',
   exercises: 'fitsync_custom_exercises_v1',
   templates: 'fitsync_templates_v1',
   settings: 'fitsync_settings_v1',
@@ -25,6 +27,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   googleClientId: '',
   targetWeightKg: 75.0,
   targetBodyFatPct: 20.0,
+  dailyCalorieGoal: 1800,
+  dailyProteinGoalG: 140,
   weeklySetGoalMin: 8,
   weeklySetGoalMax: 16,
   syncMode: 'local_demo',
@@ -74,6 +78,18 @@ export function saveStrengthSets(entries: StrengthSetEntry[]): void {
   writeJson(KEYS.strength, entries);
 }
 
+export function loadDietEntries(): DietEntry[] {
+  return readJson<DietEntry[]>(KEYS.diet, []);
+}
+
+export function saveDietEntries(entries: DietEntry[]): void {
+  const sorted = [...entries].sort((a, b) => {
+    const cmp = b.date.localeCompare(a.date);
+    return cmp !== 0 ? cmp : b.time.localeCompare(a.time);
+  });
+  writeJson(KEYS.diet, sorted);
+}
+
 export function loadCustomExercises(): ExerciseDefinition[] {
   return readJson<ExerciseDefinition[]>(KEYS.exercises, []);
 }
@@ -112,8 +128,8 @@ export function savePendingSync(items: PendingSyncItem[]): void {
 }
 
 export function enqueuePendingSync(
-  type: 'body' | 'cardio' | 'strength',
-  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry,
+  type: 'body' | 'cardio' | 'strength' | 'diet',
+  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry | DietEntry,
 ): PendingSyncItem[] {
   const current = loadPendingSync();
   const next: PendingSyncItem[] = [
@@ -147,10 +163,11 @@ export function exportAllDataAsJson(): string {
   return JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
-      settings: { ...loadSettings(), geminiApiKey: '***REDACTED***' },
+      settings: loadSettings(),
       bodyMetrics: loadBodyMetrics(),
       cardio: loadCardioEntries(),
       strength: loadStrengthSets(),
+      diet: loadDietEntries(),
       customExercises: loadCustomExercises(),
       templates: loadTemplates(),
     },
@@ -163,5 +180,6 @@ export function resetToDemoData(): void {
   localStorage.removeItem(KEYS.body);
   localStorage.removeItem(KEYS.cardio);
   localStorage.removeItem(KEYS.strength);
+  localStorage.removeItem(KEYS.diet);
   localStorage.removeItem(KEYS.pending);
 }

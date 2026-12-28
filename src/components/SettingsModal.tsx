@@ -194,6 +194,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <p className="col-span-3 text-[11px] text-slate-500">
               身高用於計算 FFMI / FMI；若留空，系統會自動從體重與 BMI 反推。
             </p>
+            <div className="col-span-3 grid grid-cols-2 gap-3 border-t border-borderSubtle/60 pt-3">
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">每日熱量目標 (kcal)</label>
+                <input
+                  type="number"
+                  step="50"
+                  value={draft.dailyCalorieGoal}
+                  onChange={(e) =>
+                    setDraft({ ...draft, dailyCalorieGoal: Number(e.target.value) || 0 })
+                  }
+                  className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-semibold text-fat focus:border-strength focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">每日蛋白質目標 (g)</label>
+                <input
+                  type="number"
+                  step="5"
+                  value={draft.dailyProteinGoalG}
+                  onChange={(e) =>
+                    setDraft({ ...draft, dailyProteinGoalG: Number(e.target.value) || 0 })
+                  }
+                  className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-semibold text-strength focus:border-strength focus:outline-none"
+                />
+              </div>
+            </div>
           </div>
 
           {message && (

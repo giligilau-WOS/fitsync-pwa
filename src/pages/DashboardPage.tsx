@@ -24,7 +24,7 @@ interface DashboardPageProps {
   lastSyncedAt?: string;
   isSyncing?: boolean;
   onRefresh: () => void;
-  onNavigate: (tab: 'home' | 'workout' | 'scale' | 'analysis', subMode?: 'strength' | 'cardio' | 'scan') => void;
+  onNavigate: (tab: 'home' | 'workout' | 'diet' | 'scale' | 'analysis', subMode?: 'strength' | 'cardio' | 'scan') => void;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
