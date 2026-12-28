@@ -9,7 +9,6 @@ import {
   parseOkokRow,
 } from '../types/fitness';
 import { DEFAULT_TEMPLATES, PRESET_EXERCISES } from '../data/exercises';
-import { SEED_BODY_METRICS, SEED_CARDIO, SEED_STRENGTH } from '../data/seedData';
 
 const KEYS = {
   body: 'fitsync_body_v1',
@@ -50,8 +49,7 @@ function writeJson<T>(key: string, value: T): void {
 }
 
 export function loadBodyMetrics(): BodyMetricEntry[] {
-  const saved = readJson<BodyMetricEntry[] | null>(KEYS.body, null);
-  return saved && saved.length > 0 ? saved : SEED_BODY_METRICS;
+  return readJson<BodyMetricEntry[]>(KEYS.body, []);
 }
 
 export function saveBodyMetrics(entries: BodyMetricEntry[]): void {
@@ -60,8 +58,7 @@ export function saveBodyMetrics(entries: BodyMetricEntry[]): void {
 }
 
 export function loadCardioEntries(): CardioEntry[] {
-  const saved = readJson<CardioEntry[] | null>(KEYS.cardio, null);
-  return saved && saved.length > 0 ? saved : SEED_CARDIO;
+  return readJson<CardioEntry[]>(KEYS.cardio, []);
 }
 
 export function saveCardioEntries(entries: CardioEntry[]): void {
@@ -70,8 +67,7 @@ export function saveCardioEntries(entries: CardioEntry[]): void {
 }
 
 export function loadStrengthSets(): StrengthSetEntry[] {
-  const saved = readJson<StrengthSetEntry[] | null>(KEYS.strength, null);
-  return saved && saved.length > 0 ? saved : SEED_STRENGTH;
+  return readJson<StrengthSetEntry[]>(KEYS.strength, []);
 }
 
 export function saveStrengthSets(entries: StrengthSetEntry[]): void {

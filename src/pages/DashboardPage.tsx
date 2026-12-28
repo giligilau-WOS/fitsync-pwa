@@ -257,38 +257,47 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </button>
         </div>
         <div className="space-y-2.5">
-          {timeline.map((item) => (
-            <div
-              key={item.id}
-              className="flex items-center justify-between rounded-xl bg-elevated/70 px-3.5 py-3"
-            >
-              <div className="flex items-center gap-3">
-                <div
-                  className={`rounded-lg p-2 ${
-                    item.kind === 'cardio'
-                      ? 'bg-cardio/15 text-cardio'
-                      : 'bg-strength/15 text-strength'
-                  }`}
-                >
-                  {item.kind === 'cardio' ? (
-                    <Flame className="h-4 w-4" />
-                  ) : (
-                    <Dumbbell className="h-4 w-4" />
-                  )}
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-slate-100">{item.title}</p>
-                  <p className="text-xs text-slate-400">{item.subtitle}</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <span className="rounded-md bg-canvas px-2 py-0.5 text-[10px] font-medium text-slate-300">
-                  {item.badge}
-                </span>
-                <p className="mt-1 text-[11px] text-slate-500">{item.date}</p>
-              </div>
+          {timeline.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-borderSubtle bg-canvas/40 px-4 py-8 text-center">
+              <p className="text-sm font-semibold text-slate-300">目前還沒有運動紀錄</p>
+              <p className="mt-1 text-xs text-slate-500">
+                點擊上方「記錄有氧」或「開始重訓」，或至右上角「設定」拉取 Google Sheet 資料
+              </p>
             </div>
-          ))}
+          ) : (
+            timeline.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between rounded-xl bg-elevated/70 px-3.5 py-3"
+              >
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`rounded-lg p-2 ${
+                      item.kind === 'cardio'
+                        ? 'bg-cardio/15 text-cardio'
+                        : 'bg-strength/15 text-strength'
+                    }`}
+                  >
+                    {item.kind === 'cardio' ? (
+                      <Flame className="h-4 w-4" />
+                    ) : (
+                      <Dumbbell className="h-4 w-4" />
+                    )}
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-slate-100">{item.title}</p>
+                    <p className="text-xs text-slate-400">{item.subtitle}</p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <span className="rounded-md bg-canvas px-2 py-0.5 text-[10px] font-medium text-slate-300">
+                    {item.badge}
+                  </span>
+                  <p className="mt-1 text-[11px] text-slate-500">{item.date}</p>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

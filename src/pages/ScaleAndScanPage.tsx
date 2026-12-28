@@ -281,36 +281,43 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
         </div>
 
         <div className="h-56 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={sortedBody} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
-              <XAxis
-                dataKey="date"
-                tickFormatter={(d) => String(d).slice(5)}
-                stroke="#64748B"
-                fontSize={11}
-              />
-              <YAxis domain={['auto', 'auto']} stroke="#64748B" fontSize={11} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: '#131A26',
-                  borderColor: '#263246',
-                  borderRadius: '12px',
-                  fontSize: '12px',
-                }}
-              />
-              <Line
-                type="monotone"
-                dataKey={selectedMetric}
-                name={`${activeMetricInfo.label} (${activeMetricInfo.unit})`}
-                stroke={activeMetricInfo.color}
-                strokeWidth={2.5}
-                dot={{ r: 3 }}
-                activeDot={{ r: 5 }}
-                isAnimationActive={false}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+          {sortedBody.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-borderSubtle bg-canvas/40 text-center">
+              <p className="text-sm font-semibold text-slate-300">尚無體組成數據</p>
+              <p className="mt-1 text-xs text-slate-500">請從上方手動新增、匯入 OKOK CSV，或同步 Google Sheet</p>
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={sortedBody} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                <XAxis
+                  dataKey="date"
+                  tickFormatter={(d) => String(d).slice(5)}
+                  stroke="#64748B"
+                  fontSize={11}
+                />
+                <YAxis domain={['auto', 'auto']} stroke="#64748B" fontSize={11} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#131A26',
+                    borderColor: '#263246',
+                    borderRadius: '12px',
+                    fontSize: '12px',
+                  }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey={selectedMetric}
+                  name={`${activeMetricInfo.label} (${activeMetricInfo.unit})`}
+                  stroke={activeMetricInfo.color}
+                  strokeWidth={2.5}
+                  dot={{ r: 3 }}
+                  activeDot={{ r: 5 }}
+                  isAnimationActive={false}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
 

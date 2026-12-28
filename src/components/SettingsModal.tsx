@@ -192,12 +192,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 onClick={() => {
                   onResetDemo();
-                  setMessage('已重設為範例展示資料。');
+                  setMessage('已清空本機紀錄（不影響 Google Sheet 雲端資料）。');
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-alert/30 bg-alert/10 px-3 py-2 text-xs font-medium text-alert hover:bg-alert/20"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                重設範例
+                清空本機紀錄
               </button>
             </div>
             <button
