@@ -4,6 +4,7 @@ import {
   Cloud,
   Dumbbell,
   Home,
+  RefreshCw,
   Scale,
   Settings,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ import {
   appendStrengthRows,
   getCachedGoogleToken,
   pullAllFromGoogleSheets,
+  pullAllFromPublicCsv,
   requestGoogleAccessToken,
 } from './services/googleSheets';
 import { DashboardPage } from './pages/DashboardPage';
@@ -69,6 +71,8 @@ export function App() {
   const [templates] = useState<WorkoutTemplate[]>(() => loadTemplates());
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [pendingSync, setPendingSync] = useState<PendingSyncItem[]>(() => loadPendingSync());
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     saveBodyMetrics(bodyMetrics);
@@ -102,17 +106,45 @@ export function App() {
   };
 
   const handleSyncPull = async () => {
-    const token = await ensureToken();
-    const pulled = await pullAllFromGoogleSheets(settings.spreadsheetId, token);
-    if (pulled.bodyMetrics.length > 0) setBodyMetrics(pulled.bodyMetrics);
-    if (pulled.cardio.length > 0) setCardioEntries(pulled.cardio);
-    if (pulled.strength.length > 0) setStrengthSets(pulled.strength);
-    const nextSettings: AppSettings = {
-      ...settings,
-      syncMode: 'google_sheets',
-      lastSyncedAt: new Date().toISOString(),
-    };
-    handleSaveSettings(nextSettings);
+    const currentSettings = loadSettings();
+    const sid = (currentSettings.spreadsheetId || settings.spreadsheetId || '').trim();
+    if (!sid) {
+      setSyncNotice({ kind: 'err', text: '請先點「設定」填入 Google 試算表 ID。' });
+      setSettingsOpen(true);
+      return;
+    }
+    setIsSyncing(true);
+    setSyncNotice(null);
+    try {
+      let pulled;
+      if ((currentSettings.googleClientId || settings.googleClientId || '').trim()) {
+        const token = await ensureToken();
+        pulled = await pullAllFromGoogleSheets(sid, token);
+      } else {
+        pulled = await pullAllFromPublicCsv(sid);
+      }
+      setBodyMetrics(pulled.bodyMetrics);
+      setCardioEntries(pulled.cardio);
+      setStrengthSets(pulled.strength);
+      const nextSettings: AppSettings = {
+        ...currentSettings,
+        spreadsheetId: sid,
+        syncMode: 'google_sheets',
+        lastSyncedAt: new Date().toISOString(),
+      };
+      handleSaveSettings(nextSettings);
+      setSyncNotice({
+        kind: 'ok',
+        text: `已更新資料：體重 ${pulled.bodyMetrics.length} 筆、有氧 ${pulled.cardio.length} 筆、重訓 ${pulled.strength.length} 組`,
+      });
+      setTimeout(() => setSyncNotice(null), 4500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '同步失敗，請檢查試算表設定';
+      setSyncNotice({ kind: 'err', text: msg });
+      throw err;
+    } finally {
+      setIsSyncing(false);
+    }
   };
 
   const handleSyncPushPending = async () => {
@@ -234,27 +266,57 @@ export function App() {
             <h1 className="text-base font-extrabold text-white md:text-lg">{currentTitle}</h1>
           </div>
 
-          <button
-            onClick={() => setSettingsOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-borderSubtle bg-surface px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-strength/50"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                settings.googleClientId ? 'bg-fat' : 'bg-amber-400'
-              }`}
-            />
-            {pendingSync.length > 0 ? `待同步 ${pendingSync.length}` : '設定'}
-            <Settings className="h-3.5 w-3.5 text-slate-400" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                handleSyncPull().catch(() => {});
+              }}
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-fat/40 bg-fat/15 px-3 py-1.5 text-xs font-bold text-fat transition hover:bg-fat/25 active:scale-95 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+              {isSyncing ? '更新中' : '更新資料'}
+            </button>
+
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-borderSubtle bg-surface px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-strength/50"
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  settings.spreadsheetId ? 'bg-fat' : 'bg-amber-400'
+                }`}
+              />
+              {pendingSync.length > 0 ? `待同步 ${pendingSync.length}` : '設定'}
+              <Settings className="h-3.5 w-3.5 text-slate-400" />
+            </button>
+          </div>
         </header>
 
         <main className="mx-auto max-w-4xl px-4 pt-4 md:px-8 md:pt-6">
+          {syncNotice && (
+            <div
+              className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+                syncNotice.kind === 'ok'
+                  ? 'border-fat/30 bg-fat/15 text-fat'
+                  : 'border-alert/30 bg-alert/15 text-alert'
+              }`}
+            >
+              {syncNotice.text}
+            </div>
+          )}
+
           {activeTab === 'home' && (
             <DashboardPage
               bodyMetrics={bodyMetrics}
               cardioEntries={cardioEntries}
               strengthSets={strengthSets}
               targetWeightKg={settings.targetWeightKg}
+              lastSyncedAt={settings.lastSyncedAt}
+              isSyncing={isSyncing}
+              onRefresh={() => {
+                handleSyncPull().catch(() => {});
+              }}
               onNavigate={handleNavigate}
             />
           )}

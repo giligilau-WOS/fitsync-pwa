@@ -125,6 +125,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(e) => setDraft({ ...draft, googleClientId: e.target.value })}
                 className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-xs text-white focus:border-strength focus:outline-none"
               />
+              <p className="mt-1 text-[11px] text-slate-500">
+                提示：若僅需單向「拉取」資料，也可免填 Client ID，直接將試算表設為「知道連結的任何人皆可檢視」即可一鍵更新。
+              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button

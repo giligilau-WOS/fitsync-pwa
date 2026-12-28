@@ -205,6 +205,139 @@ export async function pullAllFromGoogleSheets(
   };
 }
 
+function parseCsvRows(csvText: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < csvText.length; i++) {
+    const ch = csvText[i];
+    const next = csvText[i + 1];
+
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field.trim());
+      field = '';
+    } else if (ch === '\r' && next === '\n') {
+      row.push(field.trim());
+      rows.push(row);
+      row = [];
+      field = '';
+      i++;
+    } else if (ch === '\n') {
+      row.push(field.trim());
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field.trim());
+    rows.push(row);
+  }
+  return rows;
+}
+
+async function fetchSheetCsv(spreadsheetId: string, sheetName: string): Promise<string[][]> {
+  const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(
+    spreadsheetId.trim(),
+  )}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}`;
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error(`無法讀取「${sheetName}」(${res.status})，請確認試算表權限或設定 OAuth Client ID。`);
+  }
+  const text = await res.text();
+  if (text.trim().startsWith('<!DOCTYPE') || text.trim().startsWith('<html')) {
+    throw new Error('試算表目前為私人狀態，無法免登入讀取。請填入 Google OAuth Client ID，或將試算表設為「知道連結的任何人皆可檢視」。');
+  }
+  return parseCsvRows(text);
+}
+
+/**
+ * Read-only fallback sync using Google Sheets gviz CSV endpoint.
+ * Works without OAuth Client ID if the sheet is shared as "Anyone with the link can view".
+ */
+export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<{
+  bodyMetrics: BodyMetricEntry[];
+  cardio: CardioEntry[];
+  strength: StrengthSetEntry[];
+}> {
+  const [bodyRows, cardioRows, strengthRows] = await Promise.all([
+    fetchSheetCsv(spreadsheetId, 'Sheet1'),
+    fetchSheetCsv(spreadsheetId, 'Cardio_Log'),
+    fetchSheetCsv(spreadsheetId, 'Strength_Log'),
+  ]);
+
+  const bodyMetrics: BodyMetricEntry[] = [];
+  for (const row of bodyRows) {
+    const parsed = parseOkokRow(row);
+    if (parsed) bodyMetrics.push(parsed);
+  }
+
+  const cardio: CardioEntry[] = cardioRows
+    .slice(1)
+    .filter((r) => r.length >= 5 && r[0] && r[0] !== 'id')
+    .map((r) => ({
+      id: r[0] || `c_${r[1]}_${r[2]}`,
+      date: (r[1] || '').replace(/\//g, '-'),
+      time: r[2] || '00:00',
+      activityType: (r[3] as CardioActivityType) || '其他',
+      durationMin: parseNumber(r[4]),
+      activeKcal: parseNumber(r[5]),
+      totalKcal: r[6] ? parseNumber(r[6]) : undefined,
+      avgHr: r[7] ? parseNumber(r[7]) : undefined,
+      maxHr: r[8] ? parseNumber(r[8]) : undefined,
+      distanceKm: r[9] ? parseNumber(r[9]) : undefined,
+      avgPace: r[10] || undefined,
+      rpe: r[11] ? parseNumber(r[11]) : undefined,
+      source: (r[12] as 'gemini_ocr' | 'manual') || 'manual',
+      notes: r[13] || undefined,
+    }));
+
+  const strength: StrengthSetEntry[] = strengthRows
+    .slice(1)
+    .filter((r) => r.length >= 13 && r[0] && r[0] !== 'id')
+    .map((r) => ({
+      id: r[0],
+      sessionId: r[1],
+      date: (r[2] || '').replace(/\//g, '-'),
+      scene: (r[3] as WorkoutScene) || '健身房',
+      equipmentType: (r[4] as EquipmentType) || '機械式',
+      exerciseId: r[5],
+      exerciseName: r[6],
+      primaryMuscle: (r[7] as MuscleGroup) || '胸',
+      secondaryMuscles: r[8] ? (r[8].split(',').filter(Boolean) as MuscleGroup[]) : [],
+      setNumber: parseNumber(r[9]),
+      weightKg: parseNumber(r[10]),
+      bandLevel: (r[11] as BandLevel) || undefined,
+      reps: parseNumber(r[12]),
+      isTimeBased: r[13] === 'true' || r[13] === 'TRUE',
+      estimated1Rm: parseNumber(r[14]),
+      volumeKg: parseNumber(r[15]),
+      rpe: r[16] ? parseNumber(r[16]) : undefined,
+      notes: r[17] || undefined,
+    }));
+
+  return {
+    bodyMetrics: bodyMetrics.sort((a, b) => a.date.localeCompare(b.date)),
+    cardio: cardio.sort((a, b) => b.date.localeCompare(a.date)),
+    strength,
+  };
+}
+
 export async function appendBodyMetricRow(
   spreadsheetId: string,
   token: string,

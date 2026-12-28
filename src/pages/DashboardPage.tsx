@@ -1,9 +1,9 @@
 import React, { useMemo } from 'react';
 import {
   Activity,
-  Camera,
   Dumbbell,
   Flame,
+  RefreshCw,
   Scale,
   TrendingDown,
   TrendingUp,
@@ -21,6 +21,9 @@ interface DashboardPageProps {
   cardioEntries: CardioEntry[];
   strengthSets: StrengthSetEntry[];
   targetWeightKg: number;
+  lastSyncedAt?: string;
+  isSyncing?: boolean;
+  onRefresh: () => void;
   onNavigate: (tab: 'home' | 'workout' | 'scale' | 'analysis', subMode?: 'strength' | 'cardio' | 'scan') => void;
 }
 
@@ -29,6 +32,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   cardioEntries,
   strengthSets,
   targetWeightKg,
+  lastSyncedAt,
+  isSyncing = false,
+  onRefresh,
   onNavigate,
 }) => {
   const sortedBody = useMemo(
@@ -99,6 +105,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   return (
     <div className="space-y-5 pb-4">
+      {/* Sync Bar */}
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surface px-4 py-3">
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-slate-200">Google Sheet 資料同步</p>
+          <p className="truncate text-[11px] text-slate-400">
+            {lastSyncedAt
+              ? `上次更新：${new Date(lastSyncedAt).toLocaleString('zh-TW')}`
+              : '尚未拉取試算表，點擊右側按鈕立即更新'}
+          </p>
+        </div>
+        <button
+          onClick={onRefresh}
+          disabled={isSyncing}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-fat px-3.5 py-2 text-xs font-bold text-canvas shadow transition hover:opacity-90 active:scale-95 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+          {isSyncing ? '同步中…' : '更新資料'}
+        </button>
+      </div>
+
       {/* Hero Summary Card */}
       <div className="rounded-2xl border border-borderSubtle bg-gradient-to-br from-surface via-surface to-elevated p-5 shadow-lg">
         <div className="flex items-start justify-between gap-4">
