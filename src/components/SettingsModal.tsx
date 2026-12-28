@@ -154,7 +154,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Goals */}
-          <div className="grid grid-cols-2 gap-3 rounded-2xl border border-borderSubtle bg-canvas/50 p-4">
+          <div className="grid grid-cols-3 gap-3 rounded-2xl border border-borderSubtle bg-canvas/50 p-4">
             <div>
               <label className="mb-1 block text-xs text-slate-400">目標體重 (kg)</label>
               <input
@@ -166,7 +166,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">目標體脂率 (%)</label>
+              <label className="mb-1 block text-xs text-slate-400">目標體脂 (%)</label>
               <input
                 type="number"
                 step="0.5"
@@ -175,6 +175,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-semibold text-white focus:border-strength focus:outline-none"
               />
             </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">身高 cm (選填)</label>
+              <input
+                type="number"
+                step="0.5"
+                placeholder="自動推算"
+                value={draft.heightCm ?? ''}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    heightCm: e.target.value ? Number(e.target.value) : undefined,
+                  })
+                }
+                className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-semibold text-white focus:border-strength focus:outline-none"
+              />
+            </div>
+            <p className="col-span-3 text-[11px] text-slate-500">
+              身高用於計算 FFMI / FMI；若留空，系統會自動從體重與 BMI 反推。
+            </p>
           </div>
 
           {message && (

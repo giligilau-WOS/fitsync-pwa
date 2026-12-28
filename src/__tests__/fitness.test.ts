@@ -8,6 +8,13 @@ import {
 import { PRESET_EXERCISES } from '../data/exercises';
 import { SEED_BODY_METRICS, SEED_CARDIO, SEED_STRENGTH } from '../data/seedData';
 import { parseOkokCsvText } from '../services/localStore';
+import {
+  computeAerobicEfficiencySeries,
+  computeDerivedBodySeries,
+  computeRecompSummary,
+  computeRelativeStrengthSeries,
+  estimateHeightM,
+} from '../utils/advancedMetrics';
 
 describe('OKOK38604394 Scale Parser', () => {
   it('parses a 19-column OKOK row accurately', () => {
@@ -46,7 +53,7 @@ describe('Strength Calculations', () => {
   });
 
   it('applies primary (+1.0) and secondary (+0.5) muscle weighting', () => {
-    const sets = SEED_STRENGTH.filter((s) => s.exerciseId === 'bw_pushup'); // 2 sets, primary: 胸, secondary: 肩, 手臂, 核心
+    const sets = SEED_STRENGTH.filter((s) => s.exerciseId === 'bw_pushup');
     const eff = calculateEffectiveSets(sets);
     expect(eff['胸']).toBe(2);
     expect(eff['肩']).toBe(1);
@@ -70,5 +77,63 @@ describe('Cross Analysis', () => {
     expect(deltas.length).toBe(5);
     const badminton = deltas.find((d) => d.category === '羽球隔日');
     expect(badminton?.count).toBeGreaterThan(0);
+  });
+});
+
+describe('Advanced Derived Metrics', () => {
+  it('estimates height from BMI or uses manual override', () => {
+    const manual = estimateHeightM(SEED_BODY_METRICS, 172);
+    expect(manual).toEqual({ heightM: 1.72, source: 'manual' });
+
+    const inferred = estimateHeightM(SEED_BODY_METRICS);
+    expect(inferred.source).toBe('inferred');
+    expect(inferred.heightM).toBeGreaterThan(1.6);
+    expect(inferred.heightM).toBeLessThan(1.8);
+  });
+
+  it('computes FFMI, FMI, MFR, hydration %, and 7-day moving average', () => {
+    const derived = computeDerivedBodySeries(SEED_BODY_METRICS, 1.72);
+    expect(derived.length).toBe(SEED_BODY_METRICS.length);
+    const last = derived[derived.length - 1];
+    expect(last.ffmi).toBeGreaterThan(15);
+    expect(last.fmi).toBeGreaterThan(5);
+    expect(last.mfr).toBeGreaterThan(1);
+    expect(last.hydrationPct).toBeGreaterThan(68);
+    expect(last.hydrationPct).toBeLessThan(78);
+    expect(last.weightMa7).toBeGreaterThan(0);
+  });
+
+  it('computes recomp summary with fat-loss quality and ETA cleanly', () => {
+    const summary = computeRecompSummary(SEED_BODY_METRICS, 75, 20, 172);
+    expect(summary.hasData).toBe(true);
+    expect(summary.hasMultiDayTrend).toBe(true);
+    expect(summary.weeklyWeightRateKg).toBeLessThan(0);
+    expect(summary.fatLossQualityPct).not.toBeNull();
+    expect(summary.projectedWeightAtTargetBf).toBeGreaterThan(70);
+    expect(summary.etaDays).not.toBeNull();
+    expect(summary.etaDate).not.toBeNull();
+  });
+
+  it('handles empty data safely without NaN or crashing', () => {
+    const empty = computeRecompSummary([], 75, 20);
+    expect(empty.hasData).toBe(false);
+    expect(empty.hasMultiDayTrend).toBe(false);
+    expect(empty.fatLossQualityPct).toBeNull();
+    expect(empty.etaDays).toBeNull();
+  });
+
+  it('computes aerobic efficiency (m/beat, kcal/min, estimated METs)', () => {
+    const aerobic = computeAerobicEfficiencySeries(SEED_CARDIO, SEED_BODY_METRICS);
+    const jog = aerobic.find((a) => a.activityType === '慢跑' && a.distanceKm);
+    expect(jog).toBeDefined();
+    expect(jog?.kcalPerMin).toBeGreaterThan(0);
+    expect(jog?.estimatedMets).toBeGreaterThan(4);
+    expect(jog?.metersPerBeat).toBeGreaterThan(0.5);
+  });
+
+  it('computes body-weight-relative 1RM series', () => {
+    const rel = computeRelativeStrengthSeries(SEED_STRENGTH, SEED_BODY_METRICS, 'mac_chest_press');
+    expect(rel.length).toBeGreaterThan(0);
+    expect(rel[0].relative1Rm).toBeGreaterThan(0.4);
   });
 });

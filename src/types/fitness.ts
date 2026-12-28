@@ -157,6 +157,7 @@ export interface AppSettings {
   googleClientId: string;
   targetWeightKg: number;
   targetBodyFatPct: number;
+  heightCm?: number;
   weeklySetGoalMin: number;
   weeklySetGoalMax: number;
   lastSyncedAt?: string;

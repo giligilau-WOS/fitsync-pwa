@@ -348,6 +348,9 @@ export function App() {
               bodyMetrics={bodyMetrics}
               cardioEntries={cardioEntries}
               strengthSets={strengthSets}
+              targetWeightKg={settings.targetWeightKg}
+              targetBodyFatPct={settings.targetBodyFatPct}
+              heightCm={settings.heightCm}
               weeklySetGoalMin={settings.weeklySetGoalMin}
               weeklySetGoalMax={settings.weeklySetGoalMax}
             />

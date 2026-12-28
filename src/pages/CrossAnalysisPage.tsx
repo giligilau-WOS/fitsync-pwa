@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { AlertTriangle, Calendar, Flame, Gauge, HeartPulse, Scale, Target, TrendingDown } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -20,11 +21,20 @@ import {
   calculateEffectiveSets,
   calculateNextDayDeltas,
 } from '../types/fitness';
+import {
+  computeAerobicEfficiencySeries,
+  computeDerivedBodySeries,
+  computeRecompSummary,
+  computeRelativeStrengthSeries,
+} from '../utils/advancedMetrics';
 
 interface CrossAnalysisPageProps {
   bodyMetrics: BodyMetricEntry[];
   cardioEntries: CardioEntry[];
   strengthSets: StrengthSetEntry[];
+  targetWeightKg: number;
+  targetBodyFatPct: number;
+  heightCm?: number;
   weeklySetGoalMin: number;
   weeklySetGoalMax: number;
 }
@@ -33,10 +43,24 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
   bodyMetrics,
   cardioEntries,
   strengthSets,
+  targetWeightKg,
+  targetBodyFatPct,
+  heightCm,
   weeklySetGoalMin,
   weeklySetGoalMax,
 }) => {
   const [rightMetric, setRightMetric] = useState<'cardioKcal' | 'strengthVol'>('cardioKcal');
+  const [strengthMode, setStrengthMode] = useState<'absolute' | 'relative'>('absolute');
+
+  // Recomp summary & derived body series
+  const summary = useMemo(
+    () => computeRecompSummary(bodyMetrics, targetWeightKg, targetBodyFatPct, heightCm),
+    [bodyMetrics, targetWeightKg, targetBodyFatPct, heightCm],
+  );
+  const derivedBody = useMemo(
+    () => computeDerivedBodySeries(bodyMetrics, summary.heightM),
+    [bodyMetrics, summary.heightM],
+  );
 
   // Available weighted exercises for 1RM curve
   const weightedExercises = useMemo(() => {
@@ -52,8 +76,11 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
   const [selectedExId, setSelectedExId] = useState<string>(
     weightedExercises[0]?.id || 'mac_chest_press',
   );
+  const activeExId = weightedExercises.some((e) => e.id === selectedExId)
+    ? selectedExId
+    : weightedExercises[0]?.id || '';
 
-  // Build daily merged series for dual-axis chart
+  // Build daily merged series for dual-axis chart (with 7-day rolling averages)
   const mergedSeries = useMemo(() => {
     const cardioByDate = new Map<string, number>();
     for (const c of cardioEntries) {
@@ -63,45 +90,24 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
     for (const s of strengthSets) {
       volByDate.set(s.date, (volByDate.get(s.date) || 0) + s.volumeKg);
     }
-    return [...bodyMetrics]
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .map((b) => ({
-        date: b.date.slice(5),
-        fullDate: b.date,
-        weightKg: b.weightKg,
-        fatMassKg: b.fatMassKg,
-        skeletalMuscleKg: b.skeletalMuscleKg,
-        cardioKcal: cardioByDate.get(b.date) || 0,
-        strengthVol: volByDate.get(b.date) || 0,
-      }));
-  }, [bodyMetrics, cardioEntries, strengthSets]);
+    return derivedBody.map((b) => ({
+      ...b,
+      cardioKcal: cardioByDate.get(b.fullDate) || 0,
+      strengthVol: volByDate.get(b.fullDate) || 0,
+    }));
+  }, [derivedBody, cardioEntries, strengthSets]);
 
-  // 1RM vs Skeletal Muscle series
-  const strengthVsMuscleSeries = useMemo(() => {
-    const bodyMap = new Map(bodyMetrics.map((b) => [b.date, b]));
-    const bestByDate = new Map<string, number>();
-    for (const s of strengthSets) {
-      if (s.exerciseId !== selectedExId || s.estimated1Rm <= 0) continue;
-      const cur = bestByDate.get(s.date) || 0;
-      if (s.estimated1Rm > cur) bestByDate.set(s.date, s.estimated1Rm);
-    }
-    const sortedDates = [...bestByDate.keys()].sort();
-    return sortedDates.map((date) => {
-      // Find nearest body metric on or before date
-      let nearestMuscle: number | undefined;
-      if (bodyMap.has(date)) {
-        nearestMuscle = bodyMap.get(date)!.skeletalMuscleKg;
-      } else {
-        const before = bodyMetrics.filter((b) => b.date <= date).sort((a, b) => b.date.localeCompare(a.date))[0];
-        nearestMuscle = before?.skeletalMuscleKg;
-      }
-      return {
-        date: date.slice(5),
-        estimated1Rm: bestByDate.get(date),
-        skeletalMuscleKg: nearestMuscle,
-      };
-    });
-  }, [bodyMetrics, strengthSets, selectedExId]);
+  // 1RM / Relative Strength vs Skeletal Muscle series
+  const strengthVsMuscleSeries = useMemo(
+    () => (activeExId ? computeRelativeStrengthSeries(strengthSets, bodyMetrics, activeExId) : []),
+    [bodyMetrics, strengthSets, activeExId],
+  );
+
+  // Aerobic efficiency series
+  const aerobicSeries = useMemo(
+    () => computeAerobicEfficiencySeries(cardioEntries, bodyMetrics),
+    [cardioEntries, bodyMetrics],
+  );
 
   // Weekly muscle effective sets (last 7 days relative to latest strength date)
   const weeklyMuscleData = useMemo(() => {
@@ -126,12 +132,160 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
 
   return (
     <div className="space-y-5 pb-6">
-      {/* Dual Axis Chart 1: Body Recomp vs Workout Load */}
+      {/* Advanced Body Recomposition KPI Grid */}
+      <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-white">進階體態重組指標</h2>
+            <p className="text-[11px] text-slate-400">
+              由 OKOK 19 欄位自動推導
+              {summary.heightM > 0 && (
+                <> · 身高基準 {Math.round(summary.heightM * 100)} cm（{summary.heightSource === 'manual' ? '手動設定' : 'BMI 反推'}）</>
+              )}
+            </p>
+          </div>
+          {summary.isLatestHydrationOutlier && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+              <AlertTriangle className="h-3 w-3" />
+              最新量測水合率偏離穩態，BIA 誤差可能偏高
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          <div className="rounded-xl bg-elevated/70 p-3">
+            <p className="flex items-center gap-1 text-[11px] text-slate-400">
+              <Scale className="h-3 w-3 text-strength" />
+              肌脂比 (MFR)
+            </p>
+            <p className="mt-1 text-xl font-extrabold text-strength">
+              {summary.hasData && summary.latestMfr > 0 ? summary.latestMfr.toFixed(2) : '--'}
+            </p>
+            <p className="text-[10px] text-slate-500">骨骼肌 ÷ 脂肪重（越高越精實）</p>
+          </div>
+
+          <div className="rounded-xl bg-elevated/70 p-3">
+            <p className="flex items-center gap-1 text-[11px] text-slate-400">
+              <Gauge className="h-3 w-3 text-fat" />
+              FFMI 去脂指數
+            </p>
+            <p className="mt-1 text-xl font-extrabold text-white">
+              {summary.hasData && summary.latestFfmi > 0 ? summary.latestFfmi.toFixed(1) : '--'}
+            </p>
+            <p className="text-[10px] text-slate-500">減脂期目標：守住不下降</p>
+          </div>
+
+          <div className="rounded-xl bg-elevated/70 p-3">
+            <p className="flex items-center gap-1 text-[11px] text-slate-400">
+              <Flame className="h-3 w-3 text-cardio" />
+              FMI 脂肪指數
+            </p>
+            <p className="mt-1 text-xl font-extrabold text-cardio">
+              {summary.hasData && summary.latestFmi > 0 ? summary.latestFmi.toFixed(1) : '--'}
+            </p>
+            <p className="text-[10px] text-slate-500">純脂肪重 ÷ 身高²</p>
+          </div>
+
+          <div className="rounded-xl bg-elevated/70 p-3">
+            <p className="flex items-center gap-1 text-[11px] text-slate-400">
+              <HeartPulse className="h-3 w-3 text-cyan-400" />
+              去脂組織水合率
+            </p>
+            <p
+              className={`mt-1 text-xl font-extrabold ${
+                !summary.hasData
+                  ? 'text-white'
+                  : summary.isLatestHydrationOutlier
+                  ? 'text-amber-300'
+                  : 'text-cyan-400'
+              }`}
+            >
+              {summary.hasData && summary.latestHydrationPct > 0
+                ? `${summary.latestHydrationPct.toFixed(1)}%`
+                : '--'}
+            </p>
+            <p className="text-[10px] text-slate-500">生理穩態 72–74%（偏離=脫水/水腫）</p>
+          </div>
+
+          <div className="rounded-xl bg-elevated/70 p-3">
+            <p className="flex items-center gap-1 text-[11px] text-slate-400">
+              <TrendingDown className="h-3 w-3 text-fat" />
+              每週減重速率
+            </p>
+            <p className="mt-1 text-xl font-extrabold text-white">
+              {summary.hasMultiDayTrend ? `${summary.weeklyWeightRatePct}%` : '--'}
+            </p>
+            <p className="text-[10px] text-slate-500">
+              {summary.hasMultiDayTrend
+                ? `${summary.weeklyWeightRateKg} kg/週（建議 -0.5%~-1%）`
+                : '需累積 ≥ 7 天數據'}
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-elevated/70 p-3">
+            <p className="flex items-center gap-1 text-[11px] text-slate-400">
+              <Target className="h-3 w-3 text-fat" />
+              減重純脂肪比例
+            </p>
+            <p className="mt-1 text-xl font-extrabold text-fat">
+              {summary.fatLossQualityPct !== null ? `${summary.fatLossQualityPct}%` : '--'}
+            </p>
+            <p className="text-[10px] text-slate-500">
+              {summary.fatLossQualityPct !== null
+                ? '理想 > 75%（Δ脂肪 ÷ Δ體重）'
+                : '需累積 ≥ 7 天且減重 ≥ 0.3 kg'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Goal Projection & ETA Card */}
+      <div className="rounded-2xl border border-fat/30 bg-gradient-to-br from-surface to-elevated p-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="rounded-xl bg-fat/15 p-2.5 text-fat">
+              <Calendar className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">目標體重反推與達標預測 (ETA)</h3>
+              <p className="mt-0.5 text-xs text-slate-400">
+                若維持目前去脂體重並達到目標體脂 <span className="font-semibold text-white">{targetBodyFatPct}%</span>：
+                預估體重約{' '}
+                <span className="font-bold text-fat">
+                  {summary.projectedWeightAtTargetBf !== null
+                    ? `${summary.projectedWeightAtTargetBf} kg`
+                    : '--'}
+                </span>
+              </p>
+              {summary.estimatedWeeklyDeficitKcal !== null && (
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  依體重變化反推真實週熱量赤字：約{' '}
+                  <span className="font-semibold text-cardio">
+                    {summary.estimatedWeeklyDeficitKcal.toLocaleString()} kcal / 週
+                  </span>
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-canvas/70 px-4 py-2.5 text-right">
+            <p className="text-[10px] text-slate-400">達標 {targetWeightKg} kg 預估</p>
+            <p className="text-base font-extrabold text-fat">
+              {summary.etaDays !== null ? `約 ${summary.etaDays} 天` : '累積數據中'}
+            </p>
+            <p className="text-[10px] text-slate-500">
+              {summary.etaDate ? `預計 ${summary.etaDate}` : '需 ≥ 7 天下降趨勢'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Dual Axis Chart 1: Body Recomp (with 7-day MA) vs Workout Load */}
       <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-bold text-white">運動消耗 / 重訓量 × 體組成雙軸分析</h2>
-            <p className="text-[11px] text-slate-400">觀察減脂趨勢與運動強度的連動關係</p>
+            <p className="text-[11px] text-slate-400">含 7 日滑動均線 (虛線)，過濾每日水分波動</p>
           </div>
           <div className="flex gap-1 rounded-xl bg-canvas p-1">
             <button
@@ -154,114 +308,214 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
         </div>
 
         <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={mergedSeries} margin={{ top: 10, right: 0, left: -16, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
-              <XAxis dataKey="date" stroke="#64748B" fontSize={11} />
-              <YAxis yAxisId="left" domain={['auto', 'auto']} stroke="#10B981" fontSize={11} />
-              <YAxis yAxisId="right" orientation="right" stroke={rightMetric === 'cardioKcal' ? '#F97316' : '#38BDF8'} fontSize={11} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: '#131A26',
-                  borderColor: '#263246',
-                  borderRadius: '12px',
-                  fontSize: '12px',
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: '11px' }} />
-              <Bar
-                yAxisId="right"
-                dataKey={rightMetric}
-                name={rightMetric === 'cardioKcal' ? '有氧消耗 (kcal)' : '重訓總量 (kg)'}
-                fill={rightMetric === 'cardioKcal' ? '#F97316' : '#38BDF8'}
-                fillOpacity={0.35}
-                radius={[4, 4, 0, 0]}
-              />
-              <Line
-                yAxisId="left"
-                type="monotone"
-                dataKey="weightKg"
-                name="體重 (kg)"
-                stroke="#10B981"
-                strokeWidth={2.5}
-                dot={{ r: 2.5 }}
-                isAnimationActive={false}
-              />
-              <Line
-                yAxisId="left"
-                type="monotone"
-                dataKey="fatMassKg"
-                name="脂肪重 (kg)"
-                stroke="#F43F5E"
-                strokeWidth={2}
-                dot={false}
-                isAnimationActive={false}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
+          {mergedSeries.length === 0 ? (
+            <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-borderSubtle text-xs text-slate-500">
+              尚無體組成數據，請先同步 Google Sheet 或手動新增體重。
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={mergedSeries} margin={{ top: 10, right: 0, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                <XAxis dataKey="date" stroke="#64748B" fontSize={11} />
+                <YAxis yAxisId="left" domain={['auto', 'auto']} stroke="#10B981" fontSize={11} />
+                <YAxis
+                  yAxisId="right"
+                  orientation="right"
+                  stroke={rightMetric === 'cardioKcal' ? '#F97316' : '#38BDF8'}
+                  fontSize={11}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#131A26',
+                    borderColor: '#263246',
+                    borderRadius: '12px',
+                    fontSize: '12px',
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <Bar
+                  yAxisId="right"
+                  dataKey={rightMetric}
+                  name={rightMetric === 'cardioKcal' ? '有氧消耗 (kcal)' : '重訓總量 (kg)'}
+                  fill={rightMetric === 'cardioKcal' ? '#F97316' : '#38BDF8'}
+                  fillOpacity={0.35}
+                  radius={[4, 4, 0, 0]}
+                />
+                <Line
+                  yAxisId="left"
+                  type="monotone"
+                  dataKey="weightKg"
+                  name="體重 (kg)"
+                  stroke="#10B981"
+                  strokeWidth={2}
+                  dot={{ r: 2.5 }}
+                  isAnimationActive={false}
+                />
+                <Line
+                  yAxisId="left"
+                  type="monotone"
+                  dataKey="weightMa7"
+                  name="體重 7 日均"
+                  stroke="#34D399"
+                  strokeWidth={2}
+                  strokeDasharray="4 4"
+                  dot={false}
+                  isAnimationActive={false}
+                />
+                <Line
+                  yAxisId="left"
+                  type="monotone"
+                  dataKey="fatMassKg"
+                  name="脂肪重 (kg)"
+                  stroke="#F43F5E"
+                  strokeWidth={2}
+                  dot={false}
+                  isAnimationActive={false}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
 
-      {/* Dual Axis Chart 2: 1RM Strength Progression vs Skeletal Muscle Mass */}
+      {/* Dual Axis Chart 2: 1RM / Relative Strength vs Skeletal Muscle Mass */}
       <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-bold text-white">肌力進步 (預估 1RM) × 骨骼肌重量</h2>
-            <p className="text-[11px] text-slate-400">減重同時確認肌力持續上升、不掉肌</p>
+            <h2 className="text-sm font-bold text-white">肌力進步 × 骨骼肌重量</h2>
+            <p className="text-[11px] text-slate-400">可切換「絕對 1RM」或「相對肌力（÷ 體重）」</p>
           </div>
-          {weightedExercises.length > 0 && (
-            <select
-              value={selectedExId}
-              onChange={(e) => setSelectedExId(e.target.value)}
-              className="rounded-xl border border-borderSubtle bg-elevated px-2.5 py-1.5 text-xs font-semibold text-white"
-            >
-              {weightedExercises.map((ex) => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.name}
-                </option>
-              ))}
-            </select>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex gap-1 rounded-xl bg-canvas p-1">
+              <button
+                onClick={() => setStrengthMode('absolute')}
+                className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                  strengthMode === 'absolute' ? 'bg-strength text-canvas' : 'text-slate-400'
+                }`}
+              >
+                絕對 kg
+              </button>
+              <button
+                onClick={() => setStrengthMode('relative')}
+                className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                  strengthMode === 'relative' ? 'bg-strength text-canvas' : 'text-slate-400'
+                }`}
+              >
+                相對 ×體重
+              </button>
+            </div>
+            {weightedExercises.length > 0 && (
+              <select
+                value={activeExId}
+                onChange={(e) => setSelectedExId(e.target.value)}
+                className="rounded-xl border border-borderSubtle bg-elevated px-2.5 py-1.5 text-xs font-semibold text-white"
+              >
+                {weightedExercises.map((ex) => (
+                  <option key={ex.id} value={ex.id}>
+                    {ex.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
 
         <div className="h-56 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={strengthVsMuscleSeries} margin={{ top: 10, right: 0, left: -16, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
-              <XAxis dataKey="date" stroke="#64748B" fontSize={11} />
-              <YAxis yAxisId="left" domain={['auto', 'auto']} stroke="#38BDF8" fontSize={11} />
-              <YAxis yAxisId="right" orientation="right" domain={['auto', 'auto']} stroke="#10B981" fontSize={11} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: '#131A26',
-                  borderColor: '#263246',
-                  borderRadius: '12px',
-                  fontSize: '12px',
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: '11px' }} />
-              <Line
-                yAxisId="left"
-                type="monotone"
-                dataKey="estimated1Rm"
-                name="預估 1RM (kg)"
-                stroke="#38BDF8"
-                strokeWidth={2.5}
-                dot={{ r: 4 }}
-              />
-              <Line
-                yAxisId="right"
-                type="monotone"
-                dataKey="skeletalMuscleKg"
-                name="骨骼肌重量 (kg)"
-                stroke="#10B981"
-                strokeWidth={2}
-                strokeDasharray="4 4"
-                dot={{ r: 3 }}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
+          {strengthVsMuscleSeries.length === 0 ? (
+            <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-borderSubtle text-xs text-slate-500">
+              尚無負重訓練紀錄，開始重訓後即可追蹤 1RM 與相對肌力曲線。
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={strengthVsMuscleSeries} margin={{ top: 10, right: 0, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                <XAxis dataKey="date" stroke="#64748B" fontSize={11} />
+                <YAxis yAxisId="left" domain={['auto', 'auto']} stroke="#38BDF8" fontSize={11} />
+                <YAxis yAxisId="right" orientation="right" domain={['auto', 'auto']} stroke="#10B981" fontSize={11} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#131A26',
+                    borderColor: '#263246',
+                    borderRadius: '12px',
+                    fontSize: '12px',
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <Line
+                  yAxisId="left"
+                  type="monotone"
+                  dataKey={strengthMode === 'absolute' ? 'estimated1Rm' : 'relative1Rm'}
+                  name={strengthMode === 'absolute' ? '預估 1RM (kg)' : '相對肌力 (1RM/體重)'}
+                  stroke="#38BDF8"
+                  strokeWidth={2.5}
+                  dot={{ r: 4 }}
+                  isAnimationActive={false}
+                />
+                <Line
+                  yAxisId="right"
+                  type="monotone"
+                  dataKey="skeletalMuscleKg"
+                  name="骨骼肌重量 (kg)"
+                  stroke="#10B981"
+                  strokeWidth={2}
+                  strokeDasharray="4 4"
+                  dot={{ r: 3 }}
+                  isAnimationActive={false}
+                />
+              </ComposedChart>
+            </ResponsiveContainer>
+          )}
         </div>
+      </div>
+
+      {/* Aerobic Efficiency & Weight-Adjusted METs */}
+      <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
+        <div>
+          <h2 className="text-sm font-bold text-white">有氧心肺效率與燃脂強度</h2>
+          <p className="text-[11px] text-slate-400">
+            慢跑「每心跳推進距離 (m/beat)」越高代表心肺越進步；「等效 METs」排除體重變輕影響，衡量真實訓練強度。
+          </p>
+        </div>
+
+        {aerobicSeries.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-borderSubtle py-8 text-center text-xs text-slate-500">
+            尚無有氧紀錄，新增慢跑 / 羽球 / 健身車後即可分析心肺效率與等效 METs。
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-borderSubtle text-slate-400">
+                  <th className="py-2 pr-2">日期 / 類型</th>
+                  <th className="px-2 py-2 text-right">時間</th>
+                  <th className="px-2 py-2 text-right">燃脂速率</th>
+                  <th className="px-2 py-2 text-right">等效 METs</th>
+                  <th className="py-2 pl-2 text-right">心肺效率</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...aerobicSeries].reverse().slice(0, 10).map((row) => (
+                  <tr key={row.id} className="border-b border-borderSubtle/50 last:border-0">
+                    <td className="py-2.5 pr-2">
+                      <p className="font-semibold text-slate-100">{row.activityType}</p>
+                      <p className="text-[10px] text-slate-500">{row.date}</p>
+                    </td>
+                    <td className="px-2 py-2.5 text-right text-slate-300">{row.durationMin} 分</td>
+                    <td className="px-2 py-2.5 text-right font-semibold text-cardio">
+                      {row.kcalPerMin} <span className="text-[10px] font-normal text-slate-400">kcal/m</span>
+                    </td>
+                    <td className="px-2 py-2.5 text-right font-bold text-strength">
+                      {row.estimatedMets !== null ? row.estimatedMets.toFixed(1) : '--'}
+                    </td>
+                    <td className="py-2.5 pl-2 text-right font-bold text-fat">
+                      {row.metersPerBeat !== null ? `${row.metersPerBeat} m/b` : '--'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Weekly Muscle Group Effective Sets */}
