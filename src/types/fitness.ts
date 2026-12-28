@@ -1,0 +1,389 @@
+export type MuscleGroup = '胸' | '背' | '腿' | '肩' | '手臂' | '核心';
+
+export type EquipmentType = '徒手' | '彈力帶' | '機械式' | '自由重量';
+
+export type WorkoutScene = '居家' | '健身房';
+
+export type BandLevel = '極輕' | '輕' | '中' | '重' | '特重';
+
+export type CardioActivityType = '慢跑' | '羽球' | '室內健身車' | '橢圓機' | '其他';
+
+export const OKOK_HEADERS = [
+  '日期',
+  '時間',
+  '體重(公斤)',
+  'BMI',
+  '脂肪率(%)',
+  '脂肪重量(公斤)',
+  '骨骼肌率(%)',
+  '骨骼肌重量(公斤)',
+  '肌肉比例(%)',
+  '肌肉重量(公斤)',
+  '內臟脂肪率',
+  '水分比例(%)',
+  '水含量(公斤)',
+  '基礎代謝率(千卡/天)',
+  '肥胖度(%)',
+  '骨量(公斤)',
+  '蛋白質(%)',
+  '去脂體重(公斤)',
+  '身體年齡',
+] as const;
+
+export const CARDIO_HEADERS = [
+  'id',
+  'date',
+  'time',
+  'activity_type',
+  'duration_min',
+  'active_kcal',
+  'total_kcal',
+  'avg_hr',
+  'max_hr',
+  'distance_km',
+  'avg_pace',
+  'rpe',
+  'source',
+  'notes',
+] as const;
+
+export const STRENGTH_HEADERS = [
+  'id',
+  'session_id',
+  'date',
+  'scene',
+  'equipment_type',
+  'exercise_id',
+  'exercise_name',
+  'primary_muscle',
+  'secondary_muscles',
+  'set_number',
+  'weight_kg',
+  'band_level',
+  'reps',
+  'is_time_based',
+  'estimated_1rm',
+  'volume_kg',
+  'rpe',
+  'notes',
+] as const;
+
+export interface BodyMetricEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  weightKg: number;
+  bmi: number;
+  bodyFatPct: number;
+  fatMassKg: number;
+  skeletalMusclePct: number;
+  skeletalMuscleKg: number;
+  muscleRatioPct: number;
+  muscleMassKg: number;
+  visceralFat: number;
+  waterPct: number;
+  waterKg: number;
+  bmrKcal: number;
+  obesityPct: number;
+  boneMassKg: number;
+  proteinPct: number;
+  leanBodyMassKg: number;
+  bodyAge: number;
+}
+
+export interface CardioEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  activityType: CardioActivityType;
+  durationMin: number;
+  activeKcal: number;
+  totalKcal?: number;
+  avgHr?: number;
+  maxHr?: number;
+  distanceKm?: number;
+  avgPace?: string;
+  rpe?: number;
+  source: 'gemini_ocr' | 'manual';
+  notes?: string;
+}
+
+export interface ExerciseDefinition {
+  id: string;
+  name: string;
+  scene: WorkoutScene[];
+  equipmentType: EquipmentType;
+  primaryMuscle: MuscleGroup;
+  secondaryMuscles: MuscleGroup[];
+  isTimeBased?: boolean;
+  defaultReps?: number;
+  defaultSets?: number;
+  isCustom?: boolean;
+  note?: string;
+}
+
+export interface StrengthSetEntry {
+  id: string;
+  sessionId: string;
+  date: string; // YYYY-MM-DD
+  scene: WorkoutScene;
+  equipmentType: EquipmentType;
+  exerciseId: string;
+  exerciseName: string;
+  primaryMuscle: MuscleGroup;
+  secondaryMuscles: MuscleGroup[];
+  setNumber: number;
+  weightKg: number; // 0 for pure bodyweight
+  bandLevel?: BandLevel;
+  reps: number; // seconds if isTimeBased
+  isTimeBased?: boolean;
+  estimated1Rm: number; // only meaningful for weighted/machine exercises
+  volumeKg: number;
+  rpe?: number;
+  notes?: string;
+}
+
+export interface WorkoutTemplate {
+  id: string;
+  name: string;
+  scene: WorkoutScene;
+  muscleGroups: MuscleGroup[];
+  exerciseIds: string[];
+  description: string;
+}
+
+export interface AppSettings {
+  spreadsheetId: string;
+  googleClientId: string;
+  geminiApiKey: string;
+  targetWeightKg: number;
+  targetBodyFatPct: number;
+  weeklySetGoalMin: number;
+  weeklySetGoalMax: number;
+  lastSyncedAt?: string;
+  syncMode: 'local_demo' | 'google_sheets';
+}
+
+export interface PendingSyncItem {
+  id: string;
+  type: 'body' | 'cardio' | 'strength';
+  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry;
+  createdAt: string;
+}
+
+export const ALL_MUSCLES: MuscleGroup[] = ['胸', '背', '腿', '肩', '手臂', '核心'];
+export const ALL_EQUIPMENTS: EquipmentType[] = ['徒手', '彈力帶', '機械式', '自由重量'];
+export const BAND_LEVELS: BandLevel[] = ['極輕', '輕', '中', '重', '特重'];
+export const CARDIO_TYPES: CardioActivityType[] = ['慢跑', '羽球', '室內健身車', '橢圓機', '其他'];
+
+/**
+ * Epley formula for estimated 1RM.
+ * Only applicable for weighted/machine exercises (weightKg > 0 and !isTimeBased).
+ */
+export function calculateEstimated1RM(weightKg: number, reps: number, isTimeBased = false): number {
+  if (isTimeBased || weightKg <= 0 || reps <= 0) return 0;
+  if (reps === 1) return Number(weightKg.toFixed(1));
+  return Number((weightKg * (1 + reps / 30)).toFixed(1));
+}
+
+export function normalizeDate(raw: string): string {
+  const cleaned = raw.trim().replace(/\//g, '-');
+  const m = cleaned.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return cleaned;
+  return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+}
+
+export function toDisplayDate(iso: string): string {
+  return iso.replace(/-/g, '/');
+}
+
+export function parseNumber(raw: unknown): number {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  if (typeof raw === 'string') {
+    const cleaned = raw.replace(/[^\d.-]/g, '');
+    const n = parseFloat(cleaned);
+    return Number.isFinite(n) ? n : 0;
+  }
+  return 0;
+}
+
+/**
+ * Parse a single row matching OKOK38604394 19-column export format.
+ */
+export function parseOkokRow(row: unknown[]): BodyMetricEntry | null {
+  if (!row || row.length < 6) return null;
+  const rawDate = String(row[0] ?? '').trim();
+  if (!/^\d{4}[/-]\d{1,2}[/-]\d{1,2}/.test(rawDate)) return null;
+
+  const date = normalizeDate(rawDate);
+  const time = String(row[1] ?? '00:00').trim() || '00:00';
+  const weightKg = parseNumber(row[2]);
+  if (weightKg <= 0) return null;
+
+  return {
+    id: `body_${date}_${time.replace(':', '')}`,
+    date,
+    time,
+    weightKg,
+    bmi: parseNumber(row[3]),
+    bodyFatPct: parseNumber(row[4]),
+    fatMassKg: parseNumber(row[5]),
+    skeletalMusclePct: parseNumber(row[6]),
+    skeletalMuscleKg: parseNumber(row[7]),
+    muscleRatioPct: parseNumber(row[8]),
+    muscleMassKg: parseNumber(row[9]),
+    visceralFat: parseNumber(row[10]),
+    waterPct: parseNumber(row[11]),
+    waterKg: parseNumber(row[12]),
+    bmrKcal: parseNumber(row[13]),
+    obesityPct: parseNumber(row[14]),
+    boneMassKg: parseNumber(row[15]),
+    proteinPct: parseNumber(row[16]),
+    leanBodyMassKg: parseNumber(row[17]),
+    bodyAge: Math.round(parseNumber(row[18])),
+  };
+}
+
+/**
+ * Compute weighted effective sets per muscle group:
+ * Primary muscle = +1.0 set, Secondary muscle = +0.5 set.
+ */
+export function calculateEffectiveSets(sets: StrengthSetEntry[]): Record<MuscleGroup, number> {
+  const totals: Record<MuscleGroup, number> = {
+    胸: 0,
+    背: 0,
+    腿: 0,
+    肩: 0,
+    手臂: 0,
+    核心: 0,
+  };
+
+  for (const s of sets) {
+    totals[s.primaryMuscle] = Number((totals[s.primaryMuscle] + 1).toFixed(1));
+    for (const sec of s.secondaryMuscles) {
+      if (sec !== s.primaryMuscle) {
+        totals[sec] = Number((totals[sec] + 0.5).toFixed(1));
+      }
+    }
+  }
+  return totals;
+}
+
+export interface NextDayDeltaRow {
+  category: string;
+  count: number;
+  avgWeightDelta: number;
+  avgWaterPctDelta: number;
+  avgFatDelta: number;
+}
+
+/**
+ * Analyze next-day body metric changes grouped by previous day's activity type.
+ */
+export function calculateNextDayDeltas(
+  bodyEntries: BodyMetricEntry[],
+  cardioEntries: CardioEntry[],
+  strengthSets: StrengthSetEntry[],
+): NextDayDeltaRow[] {
+  const byDate = new Map<string, BodyMetricEntry>();
+  for (const b of bodyEntries) {
+    byDate.set(b.date, b);
+  }
+  const cardioDates = new Map<string, Set<string>>();
+  for (const c of cardioEntries) {
+    if (!cardioDates.has(c.date)) cardioDates.set(c.date, new Set());
+    cardioDates.get(c.date)!.add(c.activityType);
+  }
+  const strengthDates = new Set(strengthSets.map((s) => s.date));
+
+  const buckets: Record<string, { w: number[]; water: number[]; fat: number[] }> = {
+    羽球隔日: { w: [], water: [], fat: [] },
+    慢跑隔日: { w: [], water: [], fat: [] },
+    重訓隔日: { w: [], water: [], fat: [] },
+    單車橢圓隔日: { w: [], water: [], fat: [] },
+    休息日隔日: { w: [], water: [], fat: [] },
+  };
+
+  const sorted = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1];
+    const curr = sorted[i];
+    const diffDays = Math.round(
+      (new Date(curr.date).getTime() - new Date(prev.date).getTime()) / (1000 * 60 * 60 * 24),
+    );
+    if (diffDays !== 1) continue;
+
+    const dw = curr.weightKg - prev.weightKg;
+    const dWater = curr.waterPct - prev.waterPct;
+    const dFat = curr.fatMassKg - prev.fatMassKg;
+
+    const prevCardio = cardioDates.get(prev.date);
+    const didStrength = strengthDates.has(prev.date);
+    let matched = false;
+
+    if (prevCardio?.has('羽球')) {
+      buckets['羽球隔日'].w.push(dw);
+      buckets['羽球隔日'].water.push(dWater);
+      buckets['羽球隔日'].fat.push(dFat);
+      matched = true;
+    }
+    if (prevCardio?.has('慢跑')) {
+      buckets['慢跑隔日'].w.push(dw);
+      buckets['慢跑隔日'].water.push(dWater);
+      buckets['慢跑隔日'].fat.push(dFat);
+      matched = true;
+    }
+    if (prevCardio?.has('室內健身車') || prevCardio?.has('橢圓機')) {
+      buckets['單車橢圓隔日'].w.push(dw);
+      buckets['單車橢圓隔日'].water.push(dWater);
+      buckets['單車橢圓隔日'].fat.push(dFat);
+      matched = true;
+    }
+    if (didStrength) {
+      buckets['重訓隔日'].w.push(dw);
+      buckets['重訓隔日'].water.push(dWater);
+      buckets['重訓隔日'].fat.push(dFat);
+      matched = true;
+    }
+    if (!matched) {
+      buckets['休息日隔日'].w.push(dw);
+      buckets['休息日隔日'].water.push(dWater);
+      buckets['休息日隔日'].fat.push(dFat);
+    }
+  }
+
+  const avg = (arr: number[]) =>
+    arr.length ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2)) : 0;
+
+  return Object.entries(buckets).map(([category, vals]) => ({
+    category,
+    count: vals.w.length,
+    avgWeightDelta: avg(vals.w),
+    avgWaterPctDelta: avg(vals.water),
+    avgFatDelta: avg(vals.fat),
+  }));
+}
+
+export function bodyMetricToOkokRow(entry: BodyMetricEntry): (string | number)[] {
+  return [
+    toDisplayDate(entry.date),
+    entry.time,
+    entry.weightKg,
+    entry.bmi,
+    entry.bodyFatPct,
+    entry.fatMassKg,
+    entry.skeletalMusclePct,
+    entry.skeletalMuscleKg,
+    entry.muscleRatioPct,
+    entry.muscleMassKg,
+    entry.visceralFat,
+    entry.waterPct,
+    entry.waterKg,
+    entry.bmrKcal,
+    entry.obesityPct,
+    entry.boneMassKg,
+    entry.proteinPct,
+    entry.leanBodyMassKg,
+    entry.bodyAge,
+  ];
+}

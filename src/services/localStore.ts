@@ -1,0 +1,172 @@
+import {
+  AppSettings,
+  BodyMetricEntry,
+  CardioEntry,
+  ExerciseDefinition,
+  PendingSyncItem,
+  StrengthSetEntry,
+  WorkoutTemplate,
+  parseOkokRow,
+} from '../types/fitness';
+import { DEFAULT_TEMPLATES, PRESET_EXERCISES } from '../data/exercises';
+import { SEED_BODY_METRICS, SEED_CARDIO, SEED_STRENGTH } from '../data/seedData';
+
+const KEYS = {
+  body: 'fitsync_body_v1',
+  cardio: 'fitsync_cardio_v1',
+  strength: 'fitsync_strength_v1',
+  exercises: 'fitsync_custom_exercises_v1',
+  templates: 'fitsync_templates_v1',
+  settings: 'fitsync_settings_v1',
+  pending: 'fitsync_pending_sync_v1',
+};
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  spreadsheetId: '',
+  googleClientId: '',
+  geminiApiKey: '',
+  targetWeightKg: 75.0,
+  targetBodyFatPct: 20.0,
+  weeklySetGoalMin: 8,
+  weeklySetGoalMax: 16,
+  syncMode: 'local_demo',
+};
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson<T>(key: string, value: T): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (err) {
+    console.error('Failed to persist to localStorage:', key, err);
+  }
+}
+
+export function loadBodyMetrics(): BodyMetricEntry[] {
+  const saved = readJson<BodyMetricEntry[] | null>(KEYS.body, null);
+  return saved && saved.length > 0 ? saved : SEED_BODY_METRICS;
+}
+
+export function saveBodyMetrics(entries: BodyMetricEntry[]): void {
+  const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+  writeJson(KEYS.body, sorted);
+}
+
+export function loadCardioEntries(): CardioEntry[] {
+  const saved = readJson<CardioEntry[] | null>(KEYS.cardio, null);
+  return saved && saved.length > 0 ? saved : SEED_CARDIO;
+}
+
+export function saveCardioEntries(entries: CardioEntry[]): void {
+  const sorted = [...entries].sort((a, b) => b.date.localeCompare(a.date));
+  writeJson(KEYS.cardio, sorted);
+}
+
+export function loadStrengthSets(): StrengthSetEntry[] {
+  const saved = readJson<StrengthSetEntry[] | null>(KEYS.strength, null);
+  return saved && saved.length > 0 ? saved : SEED_STRENGTH;
+}
+
+export function saveStrengthSets(entries: StrengthSetEntry[]): void {
+  writeJson(KEYS.strength, entries);
+}
+
+export function loadCustomExercises(): ExerciseDefinition[] {
+  return readJson<ExerciseDefinition[]>(KEYS.exercises, []);
+}
+
+export function saveCustomExercises(custom: ExerciseDefinition[]): void {
+  writeJson(KEYS.exercises, custom);
+}
+
+export function loadAllExercises(): ExerciseDefinition[] {
+  return [...PRESET_EXERCISES, ...loadCustomExercises()];
+}
+
+export function loadTemplates(): WorkoutTemplate[] {
+  const saved = readJson<WorkoutTemplate[] | null>(KEYS.templates, null);
+  return saved && saved.length > 0 ? saved : DEFAULT_TEMPLATES;
+}
+
+export function saveTemplates(templates: WorkoutTemplate[]): void {
+  writeJson(KEYS.templates, templates);
+}
+
+export function loadSettings(): AppSettings {
+  return { ...DEFAULT_SETTINGS, ...readJson<Partial<AppSettings>>(KEYS.settings, {}) };
+}
+
+export function saveSettings(settings: AppSettings): void {
+  writeJson(KEYS.settings, settings);
+}
+
+export function loadPendingSync(): PendingSyncItem[] {
+  return readJson<PendingSyncItem[]>(KEYS.pending, []);
+}
+
+export function savePendingSync(items: PendingSyncItem[]): void {
+  writeJson(KEYS.pending, items);
+}
+
+export function enqueuePendingSync(
+  type: 'body' | 'cardio' | 'strength',
+  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry,
+): PendingSyncItem[] {
+  const current = loadPendingSync();
+  const next: PendingSyncItem[] = [
+    ...current,
+    { id: `${type}_${payload.id}_${Date.now()}`, type, payload, createdAt: new Date().toISOString() },
+  ];
+  savePendingSync(next);
+  return next;
+}
+
+/**
+ * Parse OKOK CSV / TSV text (skipping top 3 summary rows if present).
+ */
+export function parseOkokCsvText(text: string): BodyMetricEntry[] {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const entries: BodyMetricEntry[] = [];
+  for (const line of lines) {
+    const delimiter = line.includes('\t') ? '\t' : ',';
+    const cols = line.split(delimiter).map((c) => c.replace(/^"|"$/g, '').trim());
+    const parsed = parseOkokRow(cols);
+    if (parsed) entries.push(parsed);
+  }
+  return entries.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function exportAllDataAsJson(): string {
+  return JSON.stringify(
+    {
+      exportedAt: new Date().toISOString(),
+      settings: { ...loadSettings(), geminiApiKey: '***REDACTED***' },
+      bodyMetrics: loadBodyMetrics(),
+      cardio: loadCardioEntries(),
+      strength: loadStrengthSets(),
+      customExercises: loadCustomExercises(),
+      templates: loadTemplates(),
+    },
+    null,
+    2,
+  );
+}
+
+export function resetToDemoData(): void {
+  localStorage.removeItem(KEYS.body);
+  localStorage.removeItem(KEYS.cardio);
+  localStorage.removeItem(KEYS.strength);
+  localStorage.removeItem(KEYS.pending);
+}

@@ -1,0 +1,332 @@
+import React, { useEffect, useState } from 'react';
+import {
+  BarChart3,
+  Camera,
+  Cloud,
+  Dumbbell,
+  Home,
+  Settings,
+} from 'lucide-react';
+import {
+  AppSettings,
+  BodyMetricEntry,
+  CardioEntry,
+  ExerciseDefinition,
+  PendingSyncItem,
+  StrengthSetEntry,
+  WorkoutTemplate,
+} from './types/fitness';
+import {
+  enqueuePendingSync,
+  loadAllExercises,
+  loadBodyMetrics,
+  loadCardioEntries,
+  loadCustomExercises,
+  loadPendingSync,
+  loadSettings,
+  loadStrengthSets,
+  loadTemplates,
+  resetToDemoData,
+  saveBodyMetrics,
+  saveCardioEntries,
+  saveCustomExercises,
+  savePendingSync,
+  saveSettings,
+  saveStrengthSets,
+} from './services/localStore';
+import {
+  appendBodyMetricRow,
+  appendCardioRow,
+  appendStrengthRows,
+  getCachedGoogleToken,
+  pullAllFromGoogleSheets,
+  requestGoogleAccessToken,
+} from './services/googleSheets';
+import { DashboardPage } from './pages/DashboardPage';
+import { WorkoutPage } from './pages/WorkoutPage';
+import { ScaleAndScanPage } from './pages/ScaleAndScanPage';
+import { CrossAnalysisPage } from './pages/CrossAnalysisPage';
+import { SettingsModal } from './components/SettingsModal';
+
+type TabKey = 'home' | 'workout' | 'scale' | 'analysis';
+
+const NAV_ITEMS: { key: TabKey; label: string; icon: React.FC<{ className?: string }> }[] = [
+  { key: 'home', label: '今日總覽', icon: Home },
+  { key: 'workout', label: '記錄運動', icon: Dumbbell },
+  { key: 'scale', label: '體重與截圖', icon: Camera },
+  { key: 'analysis', label: '交叉分析', icon: BarChart3 },
+];
+
+export function App() {
+  const [activeTab, setActiveTab] = useState<TabKey>('home');
+  const [workoutSubMode, setWorkoutSubMode] = useState<'strength' | 'cardio'>('strength');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const [bodyMetrics, setBodyMetrics] = useState<BodyMetricEntry[]>(() => loadBodyMetrics());
+  const [cardioEntries, setCardioEntries] = useState<CardioEntry[]>(() => loadCardioEntries());
+  const [strengthSets, setStrengthSets] = useState<StrengthSetEntry[]>(() => loadStrengthSets());
+  const [exercises, setExercises] = useState<ExerciseDefinition[]>(() => loadAllExercises());
+  const [templates] = useState<WorkoutTemplate[]>(() => loadTemplates());
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [pendingSync, setPendingSync] = useState<PendingSyncItem[]>(() => loadPendingSync());
+
+  useEffect(() => {
+    saveBodyMetrics(bodyMetrics);
+  }, [bodyMetrics]);
+
+  useEffect(() => {
+    saveCardioEntries(cardioEntries);
+  }, [cardioEntries]);
+
+  useEffect(() => {
+    saveStrengthSets(strengthSets);
+  }, [strengthSets]);
+
+  const handleNavigate = (tab: TabKey, subMode?: 'strength' | 'cardio' | 'scan') => {
+    setActiveTab(tab);
+    if (subMode === 'strength' || subMode === 'cardio') {
+      setWorkoutSubMode(subMode);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSaveSettings = (next: AppSettings) => {
+    setSettings(next);
+    saveSettings(next);
+  };
+
+  const ensureToken = async () => {
+    const existing = getCachedGoogleToken();
+    if (existing) return existing;
+    return requestGoogleAccessToken(settings.googleClientId);
+  };
+
+  const handleSyncPull = async () => {
+    const token = await ensureToken();
+    const pulled = await pullAllFromGoogleSheets(settings.spreadsheetId, token);
+    if (pulled.bodyMetrics.length > 0) setBodyMetrics(pulled.bodyMetrics);
+    if (pulled.cardio.length > 0) setCardioEntries(pulled.cardio);
+    if (pulled.strength.length > 0) setStrengthSets(pulled.strength);
+    const nextSettings: AppSettings = {
+      ...settings,
+      syncMode: 'google_sheets',
+      lastSyncedAt: new Date().toISOString(),
+    };
+    handleSaveSettings(nextSettings);
+  };
+
+  const handleSyncPushPending = async () => {
+    const token = await ensureToken();
+    const items = loadPendingSync();
+    const strengthBatch: StrengthSetEntry[] = [];
+
+    for (const item of items) {
+      if (item.type === 'body') {
+        await appendBodyMetricRow(settings.spreadsheetId, token, item.payload as BodyMetricEntry);
+      } else if (item.type === 'cardio') {
+        await appendCardioRow(settings.spreadsheetId, token, item.payload as CardioEntry);
+      } else if (item.type === 'strength') {
+        strengthBatch.push(item.payload as StrengthSetEntry);
+      }
+    }
+    if (strengthBatch.length > 0) {
+      await appendStrengthRows(settings.spreadsheetId, token, strengthBatch);
+    }
+    savePendingSync([]);
+    setPendingSync([]);
+    handleSaveSettings({ ...settings, lastSyncedAt: new Date().toISOString() });
+  };
+
+  const handleAddBodyMetric = (entry: BodyMetricEntry) => {
+    setBodyMetrics((prev) => [...prev.filter((p) => p.id !== entry.id), entry].sort((a, b) => a.date.localeCompare(b.date)));
+    setPendingSync(enqueuePendingSync('body', entry));
+  };
+
+  const handleImportBodyMetrics = (entries: BodyMetricEntry[]) => {
+    setBodyMetrics((prev) => {
+      const map = new Map(prev.map((x) => [x.id, x]));
+      for (const e of entries) map.set(e.id, e);
+      return [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
+    });
+  };
+
+  const handleAddCardio = (entry: CardioEntry) => {
+    setCardioEntries((prev) => [entry, ...prev]);
+    setPendingSync(enqueuePendingSync('cardio', entry));
+  };
+
+  const handleAddStrengthSets = (newSets: StrengthSetEntry[]) => {
+    setStrengthSets((prev) => [...prev, ...newSets]);
+    let latestPending = pendingSync;
+    for (const s of newSets) {
+      latestPending = enqueuePendingSync('strength', s);
+    }
+    setPendingSync(latestPending);
+  };
+
+  const handleAddCustomExercise = (ex: ExerciseDefinition) => {
+    const custom = [...loadCustomExercises(), ex];
+    saveCustomExercises(custom);
+    setExercises(loadAllExercises());
+  };
+
+  const handleResetDemo = () => {
+    resetToDemoData();
+    setBodyMetrics(loadBodyMetrics());
+    setCardioEntries(loadCardioEntries());
+    setStrengthSets(loadStrengthSets());
+    setPendingSync([]);
+  };
+
+  const currentTitle = NAV_ITEMS.find((n) => n.key === activeTab)?.label || 'FitSync';
+
+  return (
+    <div className="min-h-screen bg-canvas text-slate-100 md:flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col md:border-r md:border-borderSubtle md:bg-surface md:p-5">
+        <div className="flex items-center gap-2.5 pb-6">
+          <img src="./icon.svg" alt="FitSync" className="h-9 w-9 rounded-xl" />
+          <div>
+            <h1 className="text-base font-extrabold tracking-tight text-white">FitSync</h1>
+            <p className="text-[11px] text-slate-400">減重 × 肌力追蹤 PWA</p>
+          </div>
+        </div>
+
+        <nav className="flex-1 space-y-1.5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.key;
+            return (
+              <button
+                key={item.key}
+                onClick={() => handleNavigate(item.key)}
+                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+                  active
+                    ? 'bg-strength/15 text-strength'
+                    : 'text-slate-400 hover:bg-elevated hover:text-white'
+                }`}
+              >
+                <Icon className="h-5 w-5" />
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <button
+          onClick={() => setSettingsOpen(true)}
+          className="mt-4 flex w-full items-center justify-between rounded-xl border border-borderSubtle bg-canvas/60 px-3.5 py-2.5 text-xs font-medium text-slate-300 hover:border-strength/50"
+        >
+          <span className="flex items-center gap-2">
+            <Cloud className="h-4 w-4 text-fat" />
+            {pendingSync.length > 0 ? `待同步 (${pendingSync.length})` : '雲端與金鑰設定'}
+          </span>
+          <Settings className="h-4 w-4 text-slate-400" />
+        </button>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 pb-24 md:pb-8">
+        {/* Sticky Mobile Header */}
+        <header className="safe-pt sticky top-0 z-30 flex items-center justify-between border-b border-borderSubtle bg-canvas/90 px-4 py-3 backdrop-blur-md md:px-8">
+          <div className="flex items-center gap-2.5">
+            <img src="./icon.svg" alt="FitSync" className="h-7 w-7 rounded-lg md:hidden" />
+            <h1 className="text-base font-extrabold text-white md:text-lg">{currentTitle}</h1>
+          </div>
+
+          <button
+            onClick={() => setSettingsOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-borderSubtle bg-surface px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-strength/50"
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                settings.googleClientId ? 'bg-fat' : 'bg-amber-400'
+              }`}
+            />
+            {pendingSync.length > 0 ? `待同步 ${pendingSync.length}` : '設定'}
+            <Settings className="h-3.5 w-3.5 text-slate-400" />
+          </button>
+        </header>
+
+        <main className="mx-auto max-w-4xl px-4 pt-4 md:px-8 md:pt-6">
+          {activeTab === 'home' && (
+            <DashboardPage
+              bodyMetrics={bodyMetrics}
+              cardioEntries={cardioEntries}
+              strengthSets={strengthSets}
+              targetWeightKg={settings.targetWeightKg}
+              onNavigate={handleNavigate}
+            />
+          )}
+
+          {activeTab === 'workout' && (
+            <WorkoutPage
+              exercises={exercises}
+              templates={templates}
+              strengthSets={strengthSets}
+              initialSubMode={workoutSubMode}
+              onAddStrengthSets={handleAddStrengthSets}
+              onAddCardio={handleAddCardio}
+              onAddCustomExercise={handleAddCustomExercise}
+              onJumpToScan={() => handleNavigate('scale', 'scan')}
+            />
+          )}
+
+          {activeTab === 'scale' && (
+            <ScaleAndScanPage
+              bodyMetrics={bodyMetrics}
+              geminiApiKey={settings.geminiApiKey}
+              onAddBodyMetric={handleAddBodyMetric}
+              onImportBodyMetrics={handleImportBodyMetrics}
+              onAddCardio={handleAddCardio}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          )}
+
+          {activeTab === 'analysis' && (
+            <CrossAnalysisPage
+              bodyMetrics={bodyMetrics}
+              cardioEntries={cardioEntries}
+              strengthSets={strengthSets}
+              weeklySetGoalMin={settings.weeklySetGoalMin}
+              weeklySetGoalMax={settings.weeklySetGoalMax}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom 4-Tab Navigation */}
+      <nav className="safe-pb fixed bottom-0 left-0 right-0 z-40 grid grid-cols-4 border-t border-borderSubtle bg-surface/95 px-2 pt-2 backdrop-blur-md md:hidden">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.key;
+          return (
+            <button
+              key={item.key}
+              onClick={() => handleNavigate(item.key)}
+              className={`flex flex-col items-center gap-1 rounded-xl py-1.5 transition ${
+                active ? 'text-strength' : 'text-slate-400'
+              }`}
+            >
+              <Icon className="h-5 w-5" />
+              <span className="text-[11px] font-semibold">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <SettingsModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        settings={settings}
+        pendingCount={pendingSync.length}
+        onSaveSettings={handleSaveSettings}
+        onSyncPull={handleSyncPull}
+        onSyncPushPending={handleSyncPushPending}
+        onResetDemo={handleResetDemo}
+      />
+    </div>
+  );
+}
+
+export default App;

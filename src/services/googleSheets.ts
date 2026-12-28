@@ -1,0 +1,288 @@
+import {
+  BodyMetricEntry,
+  CARDIO_HEADERS,
+  CardioActivityType,
+  CardioEntry,
+  EquipmentType,
+  MuscleGroup,
+  STRENGTH_HEADERS,
+  StrengthSetEntry,
+  WorkoutScene,
+  BandLevel,
+  bodyMetricToOkokRow,
+  parseNumber,
+  parseOkokRow,
+} from '../types/fitness';
+
+const SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
+const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
+
+let cachedToken: string | null = null;
+
+function loadGisScript(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if ((window as unknown as Record<string, unknown>).google) {
+      resolve();
+      return;
+    }
+    const existing = document.querySelector(`script[src="${GIS_SCRIPT_URL}"]`);
+    if (existing) {
+      existing.addEventListener('load', () => resolve());
+      existing.addEventListener('error', () => reject(new Error('無法載入 Google 登入模組')));
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = GIS_SCRIPT_URL;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('無法載入 Google 登入模組'));
+    document.head.appendChild(script);
+  });
+}
+
+export async function requestGoogleAccessToken(clientId: string): Promise<string> {
+  if (!clientId.trim()) {
+    throw new Error('請先於設定頁填入 Google OAuth Client ID');
+  }
+  await loadGisScript();
+  return new Promise((resolve, reject) => {
+    const google = (window as unknown as {
+      google: {
+        accounts: {
+          oauth2: {
+            initTokenClient: (config: {
+              client_id: string;
+              scope: string;
+              callback: (resp: { access_token?: string; error?: string }) => void;
+            }) => { requestAccessToken: () => void };
+          };
+        };
+      };
+    }).google;
+
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: clientId.trim(),
+      scope: 'https://www.googleapis.com/auth/spreadsheets',
+      callback: (resp) => {
+        if (resp.error || !resp.access_token) {
+          reject(new Error(resp.error || 'Google 授權失敗'));
+          return;
+        }
+        cachedToken = resp.access_token;
+        resolve(resp.access_token);
+      },
+    });
+    client.requestAccessToken();
+  });
+}
+
+export function getCachedGoogleToken(): string | null {
+  return cachedToken;
+}
+
+async function sheetsFetch(url: string, token: string, init?: RequestInit) {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      ...(init?.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Google Sheets API 錯誤 (${res.status}): ${errText}`);
+  }
+  return res.json();
+}
+
+export async function ensureWorkoutTabsExist(spreadsheetId: string, token: string): Promise<void> {
+  const meta = await sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}?fields=sheets.properties.title`, token);
+  const existingTitles = new Set<string>(
+    (meta.sheets || []).map((s: { properties: { title: string } }) => s.properties.title),
+  );
+
+  const requiredTabs = [
+    { title: 'Cardio_Log', headers: [...CARDIO_HEADERS] },
+    { title: 'Strength_Log', headers: [...STRENGTH_HEADERS] },
+    { title: 'Workout_Templates', headers: ['template_id', 'template_name', 'scene', 'muscle_groups', 'exercises_json'] },
+  ];
+
+  const addRequests = requiredTabs
+    .filter((t) => !existingTitles.has(t.title))
+    .map((t) => ({ addSheet: { properties: { title: t.title } } }));
+
+  if (addRequests.length > 0) {
+    await sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}:batchUpdate`, token, {
+      method: 'POST',
+      body: JSON.stringify({ requests: addRequests }),
+    });
+  }
+
+  for (const t of requiredTabs) {
+    if (!existingTitles.has(t.title)) {
+      await sheetsFetch(
+        `${SHEETS_BASE}/${spreadsheetId}/values/${encodeURIComponent(t.title)}!A1?valueInputOption=USER_ENTERED`,
+        token,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ values: [t.headers] }),
+        },
+      );
+    }
+  }
+}
+
+export async function pullAllFromGoogleSheets(
+  spreadsheetId: string,
+  token: string,
+): Promise<{
+  bodyMetrics: BodyMetricEntry[];
+  cardio: CardioEntry[];
+  strength: StrengthSetEntry[];
+}> {
+  await ensureWorkoutTabsExist(spreadsheetId, token);
+
+  const [bodyRes, cardioRes, strengthRes] = await Promise.all([
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Sheet1!A4:S`, token),
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Cardio_Log!A2:N`, token),
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Strength_Log!A2:R`, token),
+  ]);
+
+  const bodyMetrics: BodyMetricEntry[] = [];
+  for (const row of bodyRes.values || []) {
+    const parsed = parseOkokRow(row);
+    if (parsed) bodyMetrics.push(parsed);
+  }
+
+  const cardio: CardioEntry[] = (cardioRes.values || [])
+    .filter((r: string[]) => r.length >= 5)
+    .map((r: string[]) => ({
+      id: r[0] || `c_${r[1]}_${r[2]}`,
+      date: r[1],
+      time: r[2] || '00:00',
+      activityType: (r[3] as CardioActivityType) || '其他',
+      durationMin: parseNumber(r[4]),
+      activeKcal: parseNumber(r[5]),
+      totalKcal: r[6] ? parseNumber(r[6]) : undefined,
+      avgHr: r[7] ? parseNumber(r[7]) : undefined,
+      maxHr: r[8] ? parseNumber(r[8]) : undefined,
+      distanceKm: r[9] ? parseNumber(r[9]) : undefined,
+      avgPace: r[10] || undefined,
+      rpe: r[11] ? parseNumber(r[11]) : undefined,
+      source: (r[12] as 'gemini_ocr' | 'manual') || 'manual',
+      notes: r[13] || undefined,
+    }));
+
+  const strength: StrengthSetEntry[] = (strengthRes.values || [])
+    .filter((r: string[]) => r.length >= 13)
+    .map((r: string[]) => ({
+      id: r[0],
+      sessionId: r[1],
+      date: r[2],
+      scene: (r[3] as WorkoutScene) || '健身房',
+      equipmentType: (r[4] as EquipmentType) || '機械式',
+      exerciseId: r[5],
+      exerciseName: r[6],
+      primaryMuscle: (r[7] as MuscleGroup) || '胸',
+      secondaryMuscles: r[8] ? (r[8].split(',').filter(Boolean) as MuscleGroup[]) : [],
+      setNumber: parseNumber(r[9]),
+      weightKg: parseNumber(r[10]),
+      bandLevel: (r[11] as BandLevel) || undefined,
+      reps: parseNumber(r[12]),
+      isTimeBased: r[13] === 'true' || r[13] === 'TRUE',
+      estimated1Rm: parseNumber(r[14]),
+      volumeKg: parseNumber(r[15]),
+      rpe: r[16] ? parseNumber(r[16]) : undefined,
+      notes: r[17] || undefined,
+    }));
+
+  return {
+    bodyMetrics: bodyMetrics.sort((a, b) => a.date.localeCompare(b.date)),
+    cardio: cardio.sort((a, b) => b.date.localeCompare(a.date)),
+    strength,
+  };
+}
+
+export async function appendBodyMetricRow(
+  spreadsheetId: string,
+  token: string,
+  entry: BodyMetricEntry,
+): Promise<void> {
+  await sheetsFetch(
+    `${SHEETS_BASE}/${spreadsheetId}/values/Sheet1!A:S:append?valueInputOption=USER_ENTERED`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify({ values: [bodyMetricToOkokRow(entry)] }),
+    },
+  );
+}
+
+export async function appendCardioRow(
+  spreadsheetId: string,
+  token: string,
+  entry: CardioEntry,
+): Promise<void> {
+  const row = [
+    entry.id,
+    entry.date,
+    entry.time,
+    entry.activityType,
+    entry.durationMin,
+    entry.activeKcal,
+    entry.totalKcal ?? '',
+    entry.avgHr ?? '',
+    entry.maxHr ?? '',
+    entry.distanceKm ?? '',
+    entry.avgPace ?? '',
+    entry.rpe ?? '',
+    entry.source,
+    entry.notes ?? '',
+  ];
+  await sheetsFetch(
+    `${SHEETS_BASE}/${spreadsheetId}/values/Cardio_Log!A:N:append?valueInputOption=USER_ENTERED`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify({ values: [row] }),
+    },
+  );
+}
+
+export async function appendStrengthRows(
+  spreadsheetId: string,
+  token: string,
+  entries: StrengthSetEntry[],
+): Promise<void> {
+  if (entries.length === 0) return;
+  const rows = entries.map((e) => [
+    e.id,
+    e.sessionId,
+    e.date,
+    e.scene,
+    e.equipmentType,
+    e.exerciseId,
+    e.exerciseName,
+    e.primaryMuscle,
+    e.secondaryMuscles.join(','),
+    e.setNumber,
+    e.weightKg,
+    e.bandLevel ?? '',
+    e.reps,
+    e.isTimeBased ? 'true' : 'false',
+    e.estimated1Rm,
+    e.volumeKg,
+    e.rpe ?? '',
+    e.notes ?? '',
+  ]);
+  await sheetsFetch(
+    `${SHEETS_BASE}/${spreadsheetId}/values/Strength_Log!A:R:append?valueInputOption=USER_ENTERED`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify({ values: rows }),
+    },
+  );
+}
