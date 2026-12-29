@@ -11,6 +11,7 @@ import {
 } from '../types/fitness';
 import { localDateString } from './localDate';
 import { computeAerobicEfficiencySeries, computeRecompSummary } from './advancedMetrics';
+import { computeTrend } from './trend';
 
 export const DEFAULT_THRESHOLDS = {
   highSodiumMg: 2300,
@@ -61,9 +62,12 @@ export interface TrueTdeeInsight {
 }
 
 /**
- * Estimate True TDEE from actual Diet_Log intake + smoothed weight rate:
- *   True TDEE = avgDailyIntake - (weeklyWeightRateKg / 7) * 7700
- * Requires >= 14 day span of body metrics and >= 7 distinct days of diet logs.
+ * Estimate True TDEE from actual Diet_Log intake + weight trend line:
+ *   True TDEE = avgDailyIntake - trendKgPerDay * 7700
+ * Within the last 30 days of weigh-ins, requires >= 14 days between the first and last,
+ * >= 5 weigh-in days, and >= 7 days of diet logs. Intake and cardio only count from the
+ * first weigh-in up to the day before the last one: a morning weigh-in cannot reflect
+ * food eaten later that day, and that day's log is often incomplete.
  */
 export function computeTrueTdeeInsight(
   bodyMetrics: BodyMetricEntry[],
@@ -71,20 +75,16 @@ export function computeTrueTdeeInsight(
   cardioEntries: CardioEntry[],
 ): TrueTdeeInsight {
   const bodyDaysTarget = 14;
+  const weighInsTarget = 5;
   const dietDaysTarget = 7;
 
   const sortedBody = [...bodyMetrics].sort((a, b) => a.date.localeCompare(b.date));
-  const bodyDaysSpan =
-    sortedBody.length >= 2
-      ? Math.max(
-          0,
-          Math.round(
-            (new Date(sortedBody[sortedBody.length - 1].date).getTime() -
-              new Date(sortedBody[0].date).getTime()) /
-              86400000,
-          ),
-        )
-      : 0;
+  const trend = computeTrend(sortedBody.map((b) => ({ date: b.date, value: b.weightKg })));
+  const bodyDaysSpan = trend?.spanDays ?? 0;
+  const weighIns = trend?.readings ?? new Set(sortedBody.map((b) => b.date)).size;
+  // Before there is a trend, count every logged day as progress.
+  const inPeriod = (date: string) =>
+    trend === null || (date >= trend.startDate && date < trend.endDate);
 
   const dietByDate = new Map<string, number>();
   let lowConfCount = 0;
@@ -92,20 +92,28 @@ export function computeTrueTdeeInsight(
     dietByDate.set(d.date, (dietByDate.get(d.date) || 0) + d.caloriesKcal);
     if (d.confidence === '低') lowConfCount++;
   }
-  const dietDaysCount = dietByDate.size;
+  const dietValues = [...dietByDate.entries()].filter(([d]) => inPeriod(d)).map(([, kcal]) => kcal);
+  const dietDaysCount = dietValues.length;
   const lowConfidenceRatio = dietEntries.length > 0 ? round2(lowConfCount / dietEntries.length) : 0;
   const hasLowConfidenceWarning =
     dietEntries.length >= 3 && lowConfidenceRatio > DEFAULT_THRESHOLDS.lowConfidenceWarnRatio;
 
   const bodyProgress = Math.min(1, bodyDaysSpan / bodyDaysTarget);
+  const weighInProgress = Math.min(1, weighIns / weighInsTarget);
   const dietProgress = Math.min(1, dietDaysCount / dietDaysTarget);
-  const maturityPct = Math.round(((bodyProgress + dietProgress) / 2) * 100);
+  const maturityPct = Math.round(((Math.min(bodyProgress, weighInProgress) + dietProgress) / 2) * 100);
 
-  if (bodyDaysSpan < bodyDaysTarget || dietDaysCount < dietDaysTarget) {
+  if (
+    !trend ||
+    bodyDaysSpan < bodyDaysTarget ||
+    weighIns < weighInsTarget ||
+    dietDaysCount < dietDaysTarget
+  ) {
     const needBody = Math.max(0, bodyDaysTarget - bodyDaysSpan);
     const needDiet = Math.max(0, dietDaysTarget - dietDaysCount);
     const parts: string[] = [];
     if (needBody > 0) parts.push(`體重跨度再 ${needBody} 天`);
+    if (weighIns < weighInsTarget) parts.push(`量體重再 ${weighInsTarget - weighIns} 天`);
     if (needDiet > 0) parts.push(`飲食紀錄再 ${needDiet} 天`);
     return {
       ready: false,
@@ -125,43 +133,17 @@ export function computeTrueTdeeInsight(
     };
   }
 
-  // Last 30 days window anchored to latest body metric
-  const latestMs = new Date(sortedBody[sortedBody.length - 1].date).getTime();
-  const recentBody = sortedBody.filter(
-    (b) => (latestMs - new Date(b.date).getTime()) / 86400000 <= 30,
-  );
-  const trendStart = recentBody[0] || sortedBody[0];
-  const trendEnd = recentBody[recentBody.length - 1];
-  const trendDays = Math.max(
-    7,
-    Math.round((new Date(trendEnd.date).getTime() - new Date(trendStart.date).getTime()) / 86400000),
-  );
-  const dailyDeltaWeight = (trendEnd.weightKg - trendStart.weightKg) / trendDays;
-
-  const recentDietValues = [...dietByDate.entries()]
-    .filter(([d]) => {
-      const diff = (latestMs - new Date(d).getTime()) / 86400000;
-      return diff >= -1 && diff <= 30;
-    })
-    .map(([, kcal]) => kcal);
-  const avgDailyIntake =
-    recentDietValues.length > 0
-      ? recentDietValues.reduce((a, b) => a + b, 0) / recentDietValues.length
-      : [...dietByDate.values()].reduce((a, b) => a + b, 0) / dietByDate.size;
-
+  const avgDailyIntake = dietValues.reduce((a, b) => a + b, 0) / dietValues.length;
+  const recentBody = sortedBody.filter((b) => b.date >= trend.startDate);
   const recentBmr = recentBody.filter((b) => b.bmrKcal > 0);
   const avgBmr = recentBmr.length
     ? recentBmr.reduce((s, b) => s + b.bmrKcal, 0) / recentBmr.length
     : latestMeasured(sortedBody, 'bmrKcal')?.bmrKcal ?? null;
-  const cardioTotalRecent = cardioEntries
-    .filter((c) => {
-      const diff = (latestMs - new Date(c.date).getTime()) / 86400000;
-      return diff >= 0 && diff <= trendDays;
-    })
-    .reduce((s, c) => s + c.activeKcal, 0);
-  const avgDailyCardio = cardioTotalRecent / trendDays;
+  const avgDailyCardio =
+    cardioEntries.filter((c) => inPeriod(c.date)).reduce((s, c) => s + c.activeKcal, 0) /
+    trend.spanDays;
 
-  const trueTdee = Math.round(avgDailyIntake - dailyDeltaWeight * 7700);
+  const trueTdee = Math.round(avgDailyIntake - trend.perDay * 7700);
   const estimatedNeat =
     avgBmr !== null ? Math.round(trueTdee - avgBmr - avgDailyCardio) : null;
 
@@ -535,25 +517,23 @@ export interface TrainingFatigueSummary {
 
 /**
  * Compute ACWR (7-day acute load / 28-day chronic weekly average),
- * Push:Pull ratio ((Chest + Shoulder) / Back), and per-muscle recovery days.
+ * Push:Pull ratio ((Chest + Shoulder) / Back), and per-muscle recovery days,
+ * all counted back from today (or `today` when given).
  */
 export function computeTrainingFatigueAndRecovery(
   strengthSets: StrengthSetEntry[],
   cardioEntries: CardioEntry[],
-  referenceDateStr?: string,
+  today: string = localDateString(),
 ): TrainingFatigueSummary {
   const allDates = [
     ...strengthSets.map((s) => s.date),
     ...cardioEntries.map((c) => c.date),
   ].sort();
 
-  const refStr =
-    referenceDateStr ||
-    (allDates.length > 0 ? allDates[allDates.length - 1] : localDateString());
-  const refMs = new Date(refStr).getTime();
+  const refMs = new Date(today).getTime();
 
   const daysSpan =
-    allDates.length >= 2
+    allDates.length >= 1
       ? Math.max(0, Math.round((refMs - new Date(allDates[0]).getTime()) / 86400000))
       : 0;
   const targetDays = 28;
@@ -658,11 +638,12 @@ export function buildPlainWeeklySummary(
   targetWeightKg: number,
   targetBodyFatPct: number,
   heightCm?: number,
+  today?: string,
 ): string[] {
   const bullets: string[] = [];
   const recomp = computeRecompSummary(bodyMetrics, targetWeightKg, targetBodyFatPct, heightCm);
   const tdee = computeTrueTdeeInsight(bodyMetrics, dietEntries, cardioEntries);
-  const fatigue = computeTrainingFatigueAndRecovery(strengthSets, cardioEntries);
+  const fatigue = computeTrainingFatigueAndRecovery(strengthSets, cardioEntries, today);
   const eating = computeEatingWindowAnalysis(dietEntries, bodyMetrics);
 
   if (recomp.hasMultiDayTrend) {

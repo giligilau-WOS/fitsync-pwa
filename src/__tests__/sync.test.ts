@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SheetData, isAlreadyInSheet, mergePendingIntoPulled } from '../services/pendingMerge';
+import { parseDietRows, parseWaterRows } from '../services/googleSheets';
 import {
   BodyMetricEntry,
   PendingSyncItem,
@@ -29,6 +30,15 @@ describe('local dates', () => {
     vi.stubEnv('TZ', 'Asia/Taipei');
     expect(localDateString(new Date('2026-05-20T06:40:00+08:00'))).toBe('2026-05-20');
     vi.unstubAllEnvs();
+  });
+});
+
+describe('sheet dates', () => {
+  it('pads single-digit months and days', () => {
+    expect(parseWaterRows([['2026/5/7', '500']])[0].date).toBe('2026-05-07');
+    expect(parseDietRows([['a', '2026/5/7', '8:00', '早餐', 'x', '', '300']])[0].date).toBe(
+      '2026-05-07',
+    );
   });
 });
 

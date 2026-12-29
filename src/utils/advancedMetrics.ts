@@ -6,6 +6,7 @@ import {
   latestMeasured,
   measuredDelta,
 } from '../types/fitness';
+import { computeTrend } from './trend';
 
 export interface DerivedBodyPoint {
   date: string;
@@ -193,49 +194,31 @@ export function computeRecompSummary(
     ),
   );
 
-  // Use last 30 days (or full span if shorter) for trend rate
   const latestMs = new Date(latest.fullDate).getTime();
-  const windowPoints = series.filter(
-    (p) => (latestMs - new Date(p.fullDate).getTime()) / (1000 * 60 * 60 * 24) <= 30,
+  const trend = computeTrend(series.map((p) => ({ date: p.fullDate, value: p.weightKg })));
+  const hasMultiDayTrend = trend !== null && trend.spanDays >= 7;
+
+  // Weight-only entries have no composition, so compare both trends over the days that do.
+  const fatPoints = series.filter((p) => p.fatMassKg > 0);
+  const fatTrend = computeTrend(fatPoints.map((p) => ({ date: p.fullDate, value: p.fatMassKg })));
+  const fatDaysWeightTrend = computeTrend(
+    fatPoints.map((p) => ({ date: p.fullDate, value: p.weightKg })),
   );
-  const trendStart = windowPoints[0] || first;
-  const trendDays = Math.round(
-    (latestMs - new Date(trendStart.fullDate).getTime()) / (1000 * 60 * 60 * 24),
-  );
-
-  const hasMultiDayTrend = trendDays >= 7 && series.length >= 2;
-
-  const deltaWeight = latest.weightKg - trendStart.weightKg;
-
-  // Weight-only entries have no composition, so compare the days that do.
-  const fatPoints = windowPoints.filter((p) => p.fatMassKg > 0);
-  const fatStart = fatPoints[0];
-  const fatEnd = fatPoints[fatPoints.length - 1];
-  const fatSpanDays = fatStart
-    ? (new Date(fatEnd.fullDate).getTime() - new Date(fatStart.fullDate).getTime()) / 86400000
-    : 0;
-  const fatSpanWeight = fatStart ? fatEnd.weightKg - fatStart.weightKg : 0;
   const latestWith = (key: 'ffmi' | 'fmi' | 'mfr' | 'hydrationPct' | 'leanBodyMassKg') =>
     [...series].reverse().find((p) => p[key] > 0) ?? latest;
   const latestLeanKg = latestWith('leanBodyMassKg').leanBodyMassKg;
 
-  const weeklyWeightRateKg = hasMultiDayTrend
-    ? round2((deltaWeight / trendDays) * 7)
-    : 0;
+  const weeklyWeightRateKg = trend && hasMultiDayTrend ? round2(trend.perDay * 7) : 0;
   const weeklyWeightRatePct =
-    hasMultiDayTrend && trendStart.weightKg > 0
-      ? round2((weeklyWeightRateKg / trendStart.weightKg) * 100)
-      : 0;
+    trend && hasMultiDayTrend ? round2(((trend.perDay * 7) / trend.start) * 100) : 0;
 
   // Fat-loss quality: ratio of fat lost to total weight lost (only meaningful when losing >= 0.3 kg)
   const fatLossQualityPct =
-    fatSpanDays >= 7 && fatSpanWeight <= -0.3
-      ? round1(
-          Math.max(
-            0,
-            Math.min(120, ((fatEnd.fatMassKg - fatStart.fatMassKg) / fatSpanWeight) * 100),
-          ),
-        )
+    fatTrend &&
+    fatDaysWeightTrend &&
+    fatDaysWeightTrend.spanDays >= 7 &&
+    fatDaysWeightTrend.end - fatDaysWeightTrend.start <= -0.3
+      ? round1(Math.max(0, Math.min(120, (fatTrend.perDay / fatDaysWeightTrend.perDay) * 100)))
       : null;
 
   // Ideal weight if maintaining current lean body mass at target body fat %
@@ -244,13 +227,17 @@ export function computeRecompSummary(
       ? round1(latestLeanKg / (1 - targetBodyFatPct / 100))
       : null;
 
-  // ETA to targetWeightKg based on weeklyWeightRateKg (when moving toward goal)
+  // ETA to targetWeightKg along the trend line (when moving toward goal)
   let etaDays: number | null = null;
   let etaDate: string | null = null;
-  if (hasMultiDayTrend && targetWeightKg > 0 && latest.weightKg > targetWeightKg && weeklyWeightRateKg < -0.05) {
-    const remainingKg = latest.weightKg - targetWeightKg;
-    const dailyLoss = Math.abs(weeklyWeightRateKg) / 7;
-    etaDays = Math.ceil(remainingKg / dailyLoss);
+  if (
+    trend &&
+    hasMultiDayTrend &&
+    targetWeightKg > 0 &&
+    trend.end > targetWeightKg &&
+    weeklyWeightRateKg < -0.05
+  ) {
+    etaDays = Math.ceil((trend.end - targetWeightKg) / Math.abs(trend.perDay));
     const targetDate = new Date(latestMs + etaDays * 24 * 60 * 60 * 1000);
     etaDate = targetDate.toISOString().slice(0, 10);
   }

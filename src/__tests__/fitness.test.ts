@@ -228,7 +228,7 @@ describe('Cross-Domain Insights Engines', () => {
   });
 
   it('computes ACWR, push:pull ratio, and muscle recovery days', () => {
-    const fatigue = computeTrainingFatigueAndRecovery(SEED_STRENGTH, SEED_CARDIO);
+    const fatigue = computeTrainingFatigueAndRecovery(SEED_STRENGTH, SEED_CARDIO, '2026-05-13');
     expect(fatigue.recovery).toHaveLength(6);
     expect(fatigue.pushSets7d).toBeGreaterThan(0);
     expect(fatigue.pullSets7d).toBeGreaterThan(0);

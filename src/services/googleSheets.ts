@@ -16,6 +16,7 @@ import {
   WaterEntry,
   WorkoutScene,
   bodyMetricToOkokRow,
+  normalizeDate,
   parseNumber,
   parseOkokRow,
 } from '../types/fitness';
@@ -187,7 +188,7 @@ export function parseWaterRows(rows: string[][]): WaterEntry[] {
   for (const r of rows) {
     const rawDate = (r[0] || '').trim();
     if (!/^\d{4}[/-]\d{1,2}[/-]\d{1,2}/.test(rawDate)) continue;
-    const date = rawDate.replace(/\//g, '-');
+    const date = normalizeDate(rawDate);
     byDate.set(date, {
       id: date,
       date,
@@ -203,7 +204,7 @@ export function parseDietRows(rows: string[][]): DietEntry[] {
     .filter((r) => r.length >= 7 && r[0] && r[0] !== 'id')
     .map((r) => ({
       id: r[0] || `d_${r[1]}_${r[2]}`,
-      date: (r[1] || '').replace(/\//g, '-'),
+      date: normalizeDate(r[1] || ''),
       time: r[2] || '12:00',
       mealType: (r[3] as MealType) || '午餐',
       foodName: r[4] || '',
@@ -255,7 +256,7 @@ export async function pullAllFromGoogleSheets(
     .filter((r: string[]) => r.length >= 5 && r[0] && r[0] !== 'id')
     .map((r: string[]) => ({
       id: r[0] || `c_${r[1]}_${r[2]}`,
-      date: (r[1] || '').replace(/\//g, '-'),
+      date: normalizeDate(r[1] || ''),
       time: r[2] || '00:00',
       activityType: (r[3] as CardioActivityType) || '其他',
       durationMin: parseNumber(r[4]),
@@ -275,7 +276,7 @@ export async function pullAllFromGoogleSheets(
     .map((r: string[]) => ({
       id: r[0],
       sessionId: r[1],
-      date: (r[2] || '').replace(/\//g, '-'),
+      date: normalizeDate(r[2] || ''),
       scene: (r[3] as WorkoutScene) || '健身房',
       equipmentType: (r[4] as EquipmentType) || '機械式',
       exerciseId: r[5],
@@ -396,7 +397,7 @@ export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<{
     .filter((r) => r.length >= 5 && r[0] && r[0] !== 'id')
     .map((r) => ({
       id: r[0] || `c_${r[1]}_${r[2]}`,
-      date: (r[1] || '').replace(/\//g, '-'),
+      date: normalizeDate(r[1] || ''),
       time: r[2] || '00:00',
       activityType: (r[3] as CardioActivityType) || '其他',
       durationMin: parseNumber(r[4]),
@@ -417,7 +418,7 @@ export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<{
     .map((r) => ({
       id: r[0],
       sessionId: r[1],
-      date: (r[2] || '').replace(/\//g, '-'),
+      date: normalizeDate(r[2] || ''),
       scene: (r[3] as WorkoutScene) || '健身房',
       equipmentType: (r[4] as EquipmentType) || '機械式',
       exerciseId: r[5],

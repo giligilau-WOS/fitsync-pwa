@@ -16,6 +16,7 @@ import {
   calculateEffectiveSets,
   latestMeasured,
 } from '../types/fitness';
+import { useToday } from '../utils/localDate';
 
 interface DashboardPageProps {
   bodyMetrics: BodyMetricEntry[];
@@ -62,8 +63,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const fatEntry = latestMeasured(sortedBody, 'bodyFatPct');
   const compositionIsOlder = Boolean(latest && fatEntry && fatEntry.date !== latest.date);
 
-  // Last 7 days relative to latest available date
-  const refDateMs = latest ? new Date(latest.date).getTime() : Date.now();
+  // Last 7 days including today
+  const refDateMs = new Date(useToday()).getTime();
   const recentCardio = cardioEntries.filter((c) => {
     const d = (refDateMs - new Date(c.date).getTime()) / (1000 * 60 * 60 * 24);
     return d >= 0 && d <= 6;

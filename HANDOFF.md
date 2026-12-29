@@ -6,7 +6,7 @@
 
 - 已修好 7 個會弄丟或記錯資料的問題（commit `684f876`），已合併到 `main`。
 - 推到 `main` 會由 `.github/workflows/deploy.yml` 自動部署到 GitHub Pages。這個流程只建置、不跑測試，推之前請自己跑。
-- 26 個測試通過，也用模擬 iPhone 瀏覽器（台灣時區）走過主要操作。
+- 測試全部通過，也用模擬 iPhone 瀏覽器（台灣時區）走過主要操作。
 - **還沒驗證：** Google 同步只用模擬回應測過，沒有連過真實試算表。
 
 ```bash
@@ -34,7 +34,14 @@ npm ci && npm test && npm run build
 - 設定視窗會列出待同步的紀錄，可個別選「不上傳」；同步結果顯示在按鈕正下方。
 - **上傳一定要有 Google OAuth Client ID**，只設定公開連結只能讀取。
 
-新增的測試在 `src/__tests__/sync.test.ts`。
+### 後續：TDEE 與肌群恢復天數
+
+- **趨勢線：** TDEE、每週速率、減脂比例和達標日改用 `src/utils/trend.ts` 的 `computeTrend()`（近 30 天，Theil–Sen 中位數斜率），單日水分波動幾乎不影響。不要改回頭尾兩天相減。
+- **TDEE 的取用期間：** 飲食和有氧只算第一次量體重當天到最後一次量體重的前一天，因為當天早上的體重還沒反映當天吃的東西。需要跨 14 天、至少量 5 天、飲食 7 天。
+- **試算表日期：** 讀取時一律用 `normalizeDate()` 補零。
+- **近 7 天、恢復天數、ACWR：** 都從今天起算，不是最後一次運動或量體重的日期。
+
+新增的測試在 `src/__tests__/sync.test.ts` 和 `src/__tests__/trend.test.ts`。
 
 ## 改程式時要遵守的規則
 
@@ -55,13 +62,10 @@ npm ci && npm test && npm run build
 
 ### 分析數字會誤導（建議先做）
 
-- [ ] TDEE、每週速率和達標日只比較頭尾兩天的體重。最後一天差 1 kg，TDEE 就差約 550 kcal，應改用趨勢線（`advancedMetrics.ts`、`crossDomainInsights.ts`）。
-- [ ] 肌群恢復天數從「最後一次運動」起算，不是今天（`computeTrainingFatigueAndRecovery` 沒收到今天的日期）。
 - [ ] 一天只記一餐會算成進食 0 小時並「達標」（`computeEatingWindowAnalysis`）。
 
 ### 同步
 
-- [ ] 飲食、飲水、有氧、重訓的日期沒有補零（`2026/5/7` 變成 `2026-5-7`），會對不到日期。應改用 `normalizeDate()`。
 - [ ] 免登入讀取 CSV 時沒有檢查表頭。若缺少分頁而 Google 回傳第一張表，體重會被當成飲食或飲水。Google 的實際行為尚未驗證。
 - [ ] 更正同一時間的體重後再上傳，試算表會留下新舊兩列，因為目前只會新增列、不會修改。
 

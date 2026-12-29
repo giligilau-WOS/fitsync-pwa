@@ -52,6 +52,7 @@ import {
   computeTrueTdeeInsight,
   computeWaterWeightReasons,
 } from '../utils/crossDomainInsights';
+import { useToday } from '../utils/localDate';
 
 type SubTabKey = 'overview' | 'metabolism' | 'training';
 
@@ -94,6 +95,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
   weeklySetGoalMin,
   weeklySetGoalMax,
 }) => {
+  const today = useToday();
   const [subTab, setSubTab] = useState<SubTabKey>('overview');
   const [rightMetric, setRightMetric] = useState<'cardioKcal' | 'strengthVol'>('cardioKcal');
   const [strengthMode, setStrengthMode] = useState<'absolute' | 'relative'>('absolute');
@@ -117,8 +119,18 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
         targetWeightKg,
         targetBodyFatPct,
         heightCm,
+        today,
       ),
-    [bodyMetrics, cardioEntries, strengthSets, dietEntries, targetWeightKg, targetBodyFatPct, heightCm],
+    [
+      bodyMetrics,
+      cardioEntries,
+      strengthSets,
+      dietEntries,
+      targetWeightKg,
+      targetBodyFatPct,
+      heightCm,
+      today,
+    ],
   );
   const waterReasons = useMemo(
     () => computeWaterWeightReasons(bodyMetrics, dietEntries, cardioEntries, strengthSets),
@@ -145,8 +157,8 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
 
   // Training & Recovery calculations
   const fatigue = useMemo(
-    () => computeTrainingFatigueAndRecovery(strengthSets, cardioEntries),
-    [strengthSets, cardioEntries],
+    () => computeTrainingFatigueAndRecovery(strengthSets, cardioEntries, today),
+    [strengthSets, cardioEntries, today],
   );
   const aerobicSeries = useMemo(
     () => computeAerobicEfficiencySeries(cardioEntries, bodyMetrics),
@@ -195,15 +207,14 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
   }, [derivedBody, cardioEntries, strengthSets]);
 
   const weeklyMuscleData = useMemo(() => {
-    const dates = strengthSets.map((s) => s.date).sort();
-    const latestMs = dates.length ? new Date(dates[dates.length - 1]).getTime() : Date.now();
+    const todayMs = new Date(today).getTime();
     const last7Sets = strengthSets.filter((s) => {
-      const diff = (latestMs - new Date(s.date).getTime()) / 86400000;
+      const diff = (todayMs - new Date(s.date).getTime()) / 86400000;
       return diff >= 0 && diff <= 6;
     });
     const eff = calculateEffectiveSets(last7Sets);
     return ALL_MUSCLES.map((m) => ({ muscle: m, sets: eff[m] }));
-  }, [strengthSets]);
+  }, [strengthSets, today]);
 
   return (
     <div className="space-y-4 pb-6">
@@ -809,7 +820,11 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                 <MaturityBar
                   pct={fatigue.acwrMaturityPct}
                   label={`累積天數：${fatigue.daysSpan} / ${fatigue.targetDays} 天`}
-                  hint="需滿 28 天運動資料才能計算「近 7 日負荷 ÷ 28 日週均」防過度訓練比。"
+                  hint={
+                    fatigue.daysSpan >= fatigue.targetDays
+                      ? '近 28 天沒有運動紀錄，恢復運動後就會重新計算。'
+                      : '需滿 28 天運動資料才能計算「近 7 日負荷 ÷ 28 日週均」防過度訓練比。'
+                  }
                 />
               ) : (
                 <div>
