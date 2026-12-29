@@ -12,6 +12,8 @@ import {
   MuscleGroup,
   STRENGTH_HEADERS,
   StrengthSetEntry,
+  WATER_HEADERS,
+  WaterEntry,
   WorkoutScene,
   bodyMetricToOkokRow,
   parseNumber,
@@ -111,6 +113,7 @@ export async function ensureWorkoutTabsExist(spreadsheetId: string, token: strin
     { title: 'Cardio_Log', headers: [...CARDIO_HEADERS] },
     { title: 'Strength_Log', headers: [...STRENGTH_HEADERS] },
     { title: 'Diet_Log', headers: [...DIET_HEADERS] },
+    { title: 'Water_Log', headers: [...WATER_HEADERS] },
     { title: 'Workout_Templates', headers: ['template_id', 'template_name', 'scene', 'muscle_groups', 'exercises_json'] },
   ];
 
@@ -137,6 +140,22 @@ export async function ensureWorkoutTabsExist(spreadsheetId: string, token: strin
       );
     }
   }
+}
+
+export function parseWaterRows(rows: string[][]): WaterEntry[] {
+  const byDate = new Map<string, WaterEntry>();
+  for (const r of rows) {
+    const rawDate = (r[0] || '').trim();
+    if (!/^\d{4}[/-]\d{1,2}[/-]\d{1,2}/.test(rawDate)) continue;
+    const date = rawDate.replace(/\//g, '-');
+    byDate.set(date, {
+      id: date,
+      date,
+      totalMl: Math.max(0, Math.round(parseNumber(r[1]))),
+      notes: r[2] || undefined,
+    });
+  }
+  return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
 }
 
 export function parseDietRows(rows: string[][]): DietEntry[] {
@@ -174,14 +193,16 @@ export async function pullAllFromGoogleSheets(
   cardio: CardioEntry[];
   strength: StrengthSetEntry[];
   diet: DietEntry[];
+  water: WaterEntry[];
 }> {
   await ensureWorkoutTabsExist(spreadsheetId, token);
 
-  const [bodyRes, cardioRes, strengthRes, dietRes] = await Promise.all([
+  const [bodyRes, cardioRes, strengthRes, dietRes, waterRes] = await Promise.all([
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Sheet1!A4:S`, token),
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Cardio_Log!A2:N`, token),
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Strength_Log!A2:R`, token),
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Diet_Log!A2:P`, token),
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A2:C`, token),
   ]);
 
   const bodyMetrics: BodyMetricEntry[] = [];
@@ -233,12 +254,14 @@ export async function pullAllFromGoogleSheets(
     }));
 
   const diet = parseDietRows(dietRes.values || []);
+  const water = parseWaterRows(waterRes.values || []);
 
   return {
     bodyMetrics: bodyMetrics.sort((a, b) => a.date.localeCompare(b.date)),
     cardio: cardio.sort((a, b) => b.date.localeCompare(a.date)),
     strength,
     diet,
+    water,
   };
 }
 
@@ -312,12 +335,14 @@ export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<{
   cardio: CardioEntry[];
   strength: StrengthSetEntry[];
   diet: DietEntry[];
+  water: WaterEntry[];
 }> {
-  const [bodyRows, cardioRows, strengthRows, dietRows] = await Promise.all([
+  const [bodyRows, cardioRows, strengthRows, dietRows, waterRows] = await Promise.all([
     fetchSheetCsv(spreadsheetId, 'Sheet1'),
     fetchSheetCsv(spreadsheetId, 'Cardio_Log'),
     fetchSheetCsv(spreadsheetId, 'Strength_Log'),
     fetchSheetCsv(spreadsheetId, 'Diet_Log').catch(() => [] as string[][]),
+    fetchSheetCsv(spreadsheetId, 'Water_Log').catch(() => [] as string[][]),
   ]);
 
   const bodyMetrics: BodyMetricEntry[] = [];
@@ -371,12 +396,14 @@ export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<{
     }));
 
   const diet = parseDietRows(dietRows.slice(1));
+  const water = parseWaterRows(waterRows.slice(1));
 
   return {
     bodyMetrics: bodyMetrics.sort((a, b) => a.date.localeCompare(b.date)),
     cardio: cardio.sort((a, b) => b.date.localeCompare(a.date)),
     strength,
     diet,
+    water,
   };
 }
 
@@ -451,6 +478,22 @@ export async function appendDietRow(
   ];
   await sheetsFetch(
     `${SHEETS_BASE}/${spreadsheetId}/values/Diet_Log!A:P:append?valueInputOption=USER_ENTERED`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify({ values: [row] }),
+    },
+  );
+}
+
+export async function appendWaterRow(
+  spreadsheetId: string,
+  token: string,
+  entry: WaterEntry,
+): Promise<void> {
+  const row = [entry.date, entry.totalMl, entry.notes ?? ''];
+  await sheetsFetch(
+    `${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A:C:append?valueInputOption=USER_ENTERED`,
     token,
     {
       method: 'POST',

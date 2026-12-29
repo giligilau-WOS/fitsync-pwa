@@ -33,6 +33,8 @@ export const DIET_HEADERS = [
 
 export const MEAL_TYPES: MealType[] = ['早餐', '午餐', '晚餐', '點心', '飲料', '宵夜'];
 
+export const WATER_HEADERS = ['date', 'total_ml', 'notes'] as const;
+
 export const OKOK_HEADERS = [
   '日期',
   '時間',
@@ -210,10 +212,17 @@ export interface AppSettings {
   syncMode: 'local_demo' | 'google_sheets';
 }
 
+export interface WaterEntry {
+  id: string; // same as date for 1 row per day
+  date: string; // YYYY-MM-DD
+  totalMl: number;
+  notes?: string;
+}
+
 export interface PendingSyncItem {
   id: string;
-  type: 'body' | 'cardio' | 'strength' | 'diet';
-  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry | DietEntry;
+  type: 'body' | 'cardio' | 'strength' | 'diet' | 'water';
+  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry | DietEntry | WaterEntry;
   createdAt: string;
 }
 

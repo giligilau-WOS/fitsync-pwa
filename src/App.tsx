@@ -17,6 +17,7 @@ import {
   ExerciseDefinition,
   PendingSyncItem,
   StrengthSetEntry,
+  WaterEntry,
   WorkoutTemplate,
 } from './types/fitness';
 import {
@@ -30,6 +31,7 @@ import {
   loadSettings,
   loadStrengthSets,
   loadTemplates,
+  loadWaterEntries,
   resetToDemoData,
   saveBodyMetrics,
   saveCardioEntries,
@@ -38,12 +40,14 @@ import {
   savePendingSync,
   saveSettings,
   saveStrengthSets,
+  saveWaterEntries,
 } from './services/localStore';
 import {
   appendBodyMetricRow,
   appendCardioRow,
   appendDietRow,
   appendStrengthRows,
+  appendWaterRow,
   getCachedGoogleToken,
   pullAllFromGoogleSheets,
   pullAllFromPublicCsv,
@@ -75,6 +79,7 @@ export function App() {
   const [cardioEntries, setCardioEntries] = useState<CardioEntry[]>(() => loadCardioEntries());
   const [strengthSets, setStrengthSets] = useState<StrengthSetEntry[]>(() => loadStrengthSets());
   const [dietEntries, setDietEntries] = useState<DietEntry[]>(() => loadDietEntries());
+  const [waterEntries, setWaterEntries] = useState<WaterEntry[]>(() => loadWaterEntries());
   const [exercises, setExercises] = useState<ExerciseDefinition[]>(() => loadAllExercises());
   const [templates] = useState<WorkoutTemplate[]>(() => loadTemplates());
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
@@ -97,6 +102,10 @@ export function App() {
   useEffect(() => {
     saveDietEntries(dietEntries);
   }, [dietEntries]);
+
+  useEffect(() => {
+    saveWaterEntries(waterEntries);
+  }, [waterEntries]);
 
   const handleNavigate = (tab: TabKey, subMode?: 'strength' | 'cardio' | 'scan') => {
     setActiveTab(tab);
@@ -139,6 +148,7 @@ export function App() {
       setCardioEntries(pulled.cardio);
       setStrengthSets(pulled.strength);
       setDietEntries(pulled.diet);
+      setWaterEntries(pulled.water);
       const nextSettings: AppSettings = {
         ...currentSettings,
         spreadsheetId: sid,
@@ -148,7 +158,7 @@ export function App() {
       handleSaveSettings(nextSettings);
       setSyncNotice({
         kind: 'ok',
-        text: `已更新：體重 ${pulled.bodyMetrics.length}、有氧 ${pulled.cardio.length}、重訓 ${pulled.strength.length} 組、飲食 ${pulled.diet.length} 餐`,
+        text: `已更新：體重 ${pulled.bodyMetrics.length}、有氧 ${pulled.cardio.length}、重訓 ${pulled.strength.length} 組、飲食 ${pulled.diet.length} 餐、飲水 ${pulled.water.length} 天`,
       });
       setTimeout(() => setSyncNotice(null), 4500);
     } catch (err) {
@@ -172,6 +182,8 @@ export function App() {
         await appendCardioRow(settings.spreadsheetId, token, item.payload as CardioEntry);
       } else if (item.type === 'diet') {
         await appendDietRow(settings.spreadsheetId, token, item.payload as DietEntry);
+      } else if (item.type === 'water') {
+        await appendWaterRow(settings.spreadsheetId, token, item.payload as WaterEntry);
       } else if (item.type === 'strength') {
         strengthBatch.push(item.payload as StrengthSetEntry);
       }
@@ -209,6 +221,13 @@ export function App() {
     setPendingSync(enqueuePendingSync('diet', entry));
   };
 
+  const handleUpdateWater = (entry: WaterEntry) => {
+    setWaterEntries((prev) =>
+      [entry, ...prev.filter((w) => w.date !== entry.date)].sort((a, b) => b.date.localeCompare(a.date)),
+    );
+    setPendingSync(enqueuePendingSync('water', entry));
+  };
+
   const handleAddStrengthSets = (newSets: StrengthSetEntry[]) => {
     setStrengthSets((prev) => [...prev, ...newSets]);
     let latestPending = pendingSync;
@@ -230,6 +249,7 @@ export function App() {
     setCardioEntries(loadCardioEntries());
     setStrengthSets(loadStrengthSets());
     setDietEntries(loadDietEntries());
+    setWaterEntries(loadWaterEntries());
     setPendingSync([]);
   };
 
@@ -365,10 +385,12 @@ export function App() {
           {activeTab === 'diet' && (
             <DietPage
               dietEntries={dietEntries}
+              waterEntries={waterEntries}
               dailyCalorieGoal={settings.dailyCalorieGoal}
               dailyProteinGoalG={settings.dailyProteinGoalG}
               latestWeightKg={latestWeightKg}
               onAddDiet={handleAddDiet}
+              onUpdateWater={handleUpdateWater}
               onRefresh={() => {
                 handleSyncPull().catch(() => {});
               }}

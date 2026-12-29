@@ -241,3 +241,19 @@ describe('Cross-Domain Insights Engines', () => {
     expect(fueling.pairedDaysCount).toBe(0);
   });
 });
+
+import { parseWaterRows } from '../services/googleSheets';
+
+describe('Water_Log Parsing', () => {
+  it('keeps latest row per date and sorts descending', () => {
+    const rows = [
+      ['2026-12-28', '1500', ''],
+      ['2026-12-28', '2500', '運動日補水'],
+      ['2026/12/29', '1000', ''],
+    ];
+    const parsed = parseWaterRows(rows);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]).toEqual({ id: '2026-12-29', date: '2026-12-29', totalMl: 1000, notes: undefined });
+    expect(parsed[1]).toEqual({ id: '2026-12-28', date: '2026-12-28', totalMl: 2500, notes: '運動日補水' });
+  });
+});

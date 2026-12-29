@@ -6,6 +6,7 @@ import {
   ExerciseDefinition,
   PendingSyncItem,
   StrengthSetEntry,
+  WaterEntry,
   WorkoutTemplate,
   parseOkokRow,
 } from '../types/fitness';
@@ -16,6 +17,7 @@ const KEYS = {
   cardio: 'fitsync_cardio_v1',
   strength: 'fitsync_strength_v1',
   diet: 'fitsync_diet_v1',
+  water: 'fitsync_water_v1',
   exercises: 'fitsync_custom_exercises_v1',
   templates: 'fitsync_templates_v1',
   settings: 'fitsync_settings_v1',
@@ -90,6 +92,15 @@ export function saveDietEntries(entries: DietEntry[]): void {
   writeJson(KEYS.diet, sorted);
 }
 
+export function loadWaterEntries(): WaterEntry[] {
+  return readJson<WaterEntry[]>(KEYS.water, []);
+}
+
+export function saveWaterEntries(entries: WaterEntry[]): void {
+  const sorted = [...entries].sort((a, b) => b.date.localeCompare(a.date));
+  writeJson(KEYS.water, sorted);
+}
+
 export function loadCustomExercises(): ExerciseDefinition[] {
   return readJson<ExerciseDefinition[]>(KEYS.exercises, []);
 }
@@ -128,12 +139,17 @@ export function savePendingSync(items: PendingSyncItem[]): void {
 }
 
 export function enqueuePendingSync(
-  type: 'body' | 'cardio' | 'strength' | 'diet',
-  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry | DietEntry,
+  type: 'body' | 'cardio' | 'strength' | 'diet' | 'water',
+  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry | DietEntry | WaterEntry,
 ): PendingSyncItem[] {
   const current = loadPendingSync();
+  // Deduplicate pending water entry per date so rapid taps only sync the latest total
+  const filtered =
+    type === 'water'
+      ? current.filter((item) => !(item.type === 'water' && item.payload.id === payload.id))
+      : current;
   const next: PendingSyncItem[] = [
-    ...current,
+    ...filtered,
     { id: `${type}_${payload.id}_${Date.now()}`, type, payload, createdAt: new Date().toISOString() },
   ];
   savePendingSync(next);
@@ -168,6 +184,7 @@ export function exportAllDataAsJson(): string {
       cardio: loadCardioEntries(),
       strength: loadStrengthSets(),
       diet: loadDietEntries(),
+      water: loadWaterEntries(),
       customExercises: loadCustomExercises(),
       templates: loadTemplates(),
     },
@@ -181,5 +198,6 @@ export function resetToDemoData(): void {
   localStorage.removeItem(KEYS.cardio);
   localStorage.removeItem(KEYS.strength);
   localStorage.removeItem(KEYS.diet);
+  localStorage.removeItem(KEYS.water);
   localStorage.removeItem(KEYS.pending);
 }

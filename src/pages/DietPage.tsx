@@ -1,18 +1,21 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Plus, RefreshCw, Utensils } from 'lucide-react';
+import { CheckCircle2, Droplets, Plus, RefreshCw, Utensils } from 'lucide-react';
 import {
   DietConfidence,
   DietEntry,
   MEAL_TYPES,
   MealType,
+  WaterEntry,
 } from '../types/fitness';
 
 interface DietPageProps {
   dietEntries: DietEntry[];
+  waterEntries: WaterEntry[];
   dailyCalorieGoal: number;
   dailyProteinGoalG: number;
   latestWeightKg: number;
   onAddDiet: (entry: DietEntry) => void;
+  onUpdateWater: (entry: WaterEntry) => void;
   onRefresh: () => void;
   isSyncing?: boolean;
 }
@@ -25,10 +28,12 @@ const CONFIDENCE_STYLE: Record<DietConfidence, string> = {
 
 export const DietPage: React.FC<DietPageProps> = ({
   dietEntries,
+  waterEntries,
   dailyCalorieGoal,
   dailyProteinGoalG,
   latestWeightKg,
   onAddDiet,
+  onUpdateWater,
   onRefresh,
   isSyncing = false,
 }) => {
@@ -236,6 +241,66 @@ export const DietPage: React.FC<DietPageProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Quick Water Intake Card */}
+      {(() => {
+        const currentWater = waterEntries.find((w) => w.date === selectedDate)?.totalMl || 0;
+        const waterGoalMl = latestWeightKg > 0 ? Math.round((latestWeightKg * 30) / 100) * 100 : 2500;
+        const waterPct = Math.min(100, Math.round((currentWater / waterGoalMl) * 100));
+        const adjustWater = (delta: number) => {
+          const nextMl = Math.max(0, currentWater + delta);
+          onUpdateWater({ id: selectedDate, date: selectedDate, totalMl: nextMl });
+        };
+
+        return (
+          <div className="rounded-2xl border border-cyan-500/30 bg-surface p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="rounded-xl bg-cyan-500/15 p-2 text-cyan-400">
+                  <Droplets className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">今日飲水量</h3>
+                  <p className="text-[10px] text-slate-400">
+                    建議 {waterGoalMl.toLocaleString()} ml（運動日可再 +500–800 ml）
+                  </p>
+                </div>
+              </div>
+              <div className="text-right">
+                <p className="text-lg font-extrabold text-cyan-400">
+                  {currentWater.toLocaleString()} <span className="text-[11px] font-normal text-slate-400">ml</span>
+                </p>
+                <p className="text-[10px] text-slate-500">{waterPct}% 達標</p>
+              </div>
+            </div>
+
+            <div className="h-2 w-full overflow-hidden rounded-full bg-canvas">
+              <div
+                className="h-full rounded-full bg-cyan-400 transition-all"
+                style={{ width: `${waterPct}%` }}
+              />
+            </div>
+
+            <div className="grid grid-cols-4 gap-2">
+              {[
+                { label: '-250', delta: -250, style: 'bg-elevated text-slate-400 hover:text-white' },
+                { label: '+250 ml', delta: 250, style: 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25' },
+                { label: '+500 ml', delta: 500, style: 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30' },
+                { label: '+1000', delta: 1000, style: 'bg-cyan-400 text-canvas font-extrabold hover:opacity-90' },
+              ].map((btn) => (
+                <button
+                  key={btn.label}
+                  type="button"
+                  onClick={() => adjustWater(btn.delta)}
+                  className={`rounded-xl py-2.5 text-xs font-bold transition active:scale-95 ${btn.style}`}
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Compact Manual Entry Form */}
       {showForm && (
