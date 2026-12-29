@@ -13,7 +13,7 @@ import { localDateString } from '../utils/localDate';
 
 const empty: SheetData = { bodyMetrics: [], cardio: [], strength: [], diet: [], water: [] };
 const pend = (type: PendingSyncItem['type'], payload: unknown): PendingSyncItem => ({
-  id: 'p',
+  id: `p_${type}`, // queue ids are unique; merging relies on that
   type,
   payload: payload as PendingSyncItem['payload'],
   createdAt: '',
