@@ -407,17 +407,17 @@ export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<{
   };
 }
 
-export async function appendBodyMetricRow(
+export async function appendBodyMetricRows(
   spreadsheetId: string,
   token: string,
-  entry: BodyMetricEntry,
+  entries: BodyMetricEntry[],
 ): Promise<void> {
   await sheetsFetch(
     `${SHEETS_BASE}/${spreadsheetId}/values/Sheet1!A:S:append?valueInputOption=USER_ENTERED`,
     token,
     {
       method: 'POST',
-      body: JSON.stringify({ values: [bodyMetricToOkokRow(entry)] }),
+      body: JSON.stringify({ values: entries.map(bodyMetricToOkokRow) }),
     },
   );
 }

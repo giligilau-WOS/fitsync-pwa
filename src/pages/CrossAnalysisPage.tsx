@@ -188,6 +188,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
     }
     return derivedBody.map((b) => ({
       ...b,
+      fatMassKg: b.fatMassKg > 0 ? b.fatMassKg : null,
       cardioKcal: cardioByDate.get(b.fullDate) || 0,
       strengthVol: volByDate.get(b.fullDate) || 0,
     }));
@@ -462,6 +463,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                       yAxisId="left"
                       type="monotone"
                       dataKey="fatMassKg"
+                      connectNulls
                       name="脂肪重 (kg)"
                       stroke="#F43F5E"
                       strokeWidth={2}
@@ -571,7 +573,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                   <div className="rounded-xl bg-elevated/70 p-3">
                     <p className="text-[11px] text-slate-400">估算 NEAT</p>
                     <p className="mt-1 text-xl font-extrabold text-strength">
-                      {tdee.estimatedNeatKcal?.toLocaleString()}
+                      {tdee.estimatedNeatKcal?.toLocaleString() ?? '--'}
                     </p>
                     <p className="text-[10px] text-slate-500">日常非運動消耗</p>
                   </div>
@@ -585,7 +587,9 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                   <div className="rounded-xl bg-elevated/70 p-3">
                     <p className="text-[11px] text-slate-400">BMR + 均有氧</p>
                     <p className="mt-1 text-xl font-extrabold text-cardio">
-                      {((tdee.avgBmrKcal || 0) + (tdee.avgDailyCardioKcal || 0)).toLocaleString()}
+                      {tdee.avgBmrKcal !== null
+                        ? (tdee.avgBmrKcal + (tdee.avgDailyCardioKcal || 0)).toLocaleString()
+                        : '--'}
                     </p>
                     <p className="text-[10px] text-slate-500">kcal / 天</p>
                   </div>
@@ -956,6 +960,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                       yAxisId="right"
                       type="monotone"
                       dataKey="skeletalMuscleKg"
+                      connectNulls
                       name="骨骼肌重量 (kg)"
                       stroke="#10B981"
                       strokeWidth={2}
@@ -1074,10 +1079,10 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                         {row.count === 0 ? '--' : `${row.avgWeightDelta > 0 ? '+' : ''}${row.avgWeightDelta} kg`}
                       </td>
                       <td className="px-2 py-2.5 text-right text-cyan-400">
-                        {row.count === 0 ? '--' : `${row.avgWaterPctDelta > 0 ? '+' : ''}${row.avgWaterPctDelta}%`}
+                        {row.avgWaterPctDelta === null ? '--' : `${row.avgWaterPctDelta > 0 ? '+' : ''}${row.avgWaterPctDelta}%`}
                       </td>
-                      <td className={`py-2.5 pl-2 text-right font-semibold ${row.count === 0 ? 'text-slate-600' : row.avgFatDelta <= 0 ? 'text-fat' : 'text-alert'}`}>
-                        {row.count === 0 ? '--' : `${row.avgFatDelta > 0 ? '+' : ''}${row.avgFatDelta} kg`}
+                      <td className={`py-2.5 pl-2 text-right font-semibold ${row.avgFatDelta === null ? 'text-slate-600' : row.avgFatDelta <= 0 ? 'text-fat' : 'text-alert'}`}>
+                        {row.avgFatDelta === null ? '--' : `${row.avgFatDelta > 0 ? '+' : ''}${row.avgFatDelta} kg`}
                       </td>
                     </tr>
                   ))}

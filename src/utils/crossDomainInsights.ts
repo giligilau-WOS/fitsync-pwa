@@ -6,7 +6,10 @@ import {
   MuscleGroup,
   StrengthSetEntry,
   calculateEffectiveSets,
+  latestMeasured,
+  measuredDelta,
 } from '../types/fitness';
+import { localDateString } from './localDate';
 import { computeAerobicEfficiencySeries, computeRecompSummary } from './advancedMetrics';
 
 export const DEFAULT_THRESHOLDS = {
@@ -146,7 +149,10 @@ export function computeTrueTdeeInsight(
       ? recentDietValues.reduce((a, b) => a + b, 0) / recentDietValues.length
       : [...dietByDate.values()].reduce((a, b) => a + b, 0) / dietByDate.size;
 
-  const avgBmr = recentBody.reduce((s, b) => s + b.bmrKcal, 0) / recentBody.length;
+  const recentBmr = recentBody.filter((b) => b.bmrKcal > 0);
+  const avgBmr = recentBmr.length
+    ? recentBmr.reduce((s, b) => s + b.bmrKcal, 0) / recentBmr.length
+    : latestMeasured(sortedBody, 'bmrKcal')?.bmrKcal ?? null;
   const cardioTotalRecent = cardioEntries
     .filter((c) => {
       const diff = (latestMs - new Date(c.date).getTime()) / 86400000;
@@ -156,10 +162,13 @@ export function computeTrueTdeeInsight(
   const avgDailyCardio = cardioTotalRecent / trendDays;
 
   const trueTdee = Math.round(avgDailyIntake - dailyDeltaWeight * 7700);
-  const estimatedNeat = Math.round(trueTdee - avgBmr - avgDailyCardio);
+  const estimatedNeat =
+    avgBmr !== null ? Math.round(trueTdee - avgBmr - avgDailyCardio) : null;
 
   let explanation = `真實 TDEE 約 ${trueTdee.toLocaleString()} kcal/天`;
-  if (estimatedNeat >= 350) {
+  if (estimatedNeat === null) {
+    explanation += '；尚無基礎代謝數據，無法估算日常活動消耗 (NEAT)。';
+  } else if (estimatedNeat >= 350) {
     explanation += `，日常活動消耗 (NEAT) 充沛（約 ${estimatedNeat} kcal/天）。`;
   } else if (estimatedNeat >= 150) {
     explanation += `，日常活動量屬正常偏靜態（NEAT 約 ${estimatedNeat} kcal/天）。`;
@@ -175,7 +184,7 @@ export function computeTrueTdeeInsight(
     dietDaysTarget,
     maturityPct: 100,
     avgDailyIntakeKcal: Math.round(avgDailyIntake),
-    avgBmrKcal: Math.round(avgBmr),
+    avgBmrKcal: avgBmr !== null ? Math.round(avgBmr) : null,
     avgDailyCardioKcal: Math.round(avgDailyCardio),
     trueTdeeKcal: trueTdee,
     estimatedNeatKcal: estimatedNeat,
@@ -229,8 +238,8 @@ export function computeWaterWeightReasons(
     if (diffDays !== 1) continue;
 
     const dw = round2(curr.weightKg - prev.weightKg);
-    const dWater = round2(curr.waterPct - prev.waterPct);
-    const dFat = round2(curr.fatMassKg - prev.fatMassKg);
+    const dWater = round2(measuredDelta(curr, prev, 'waterPct') ?? 0);
+    const dFat = round2(measuredDelta(curr, prev, 'fatMassKg') ?? 0);
 
     const prevDiet = dietByDate.get(prev.date);
     const prevCardio = cardioByDate.get(prev.date);
@@ -540,7 +549,7 @@ export function computeTrainingFatigueAndRecovery(
 
   const refStr =
     referenceDateStr ||
-    (allDates.length > 0 ? allDates[allDates.length - 1] : new Date().toISOString().slice(0, 10));
+    (allDates.length > 0 ? allDates[allDates.length - 1] : localDateString());
   const refMs = new Date(refStr).getTime();
 
   const daysSpan =

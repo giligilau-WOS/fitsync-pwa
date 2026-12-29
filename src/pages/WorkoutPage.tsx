@@ -28,6 +28,8 @@ import {
   calculateEffectiveSets,
   calculateEstimated1RM,
 } from '../types/fitness';
+import { DraftSet, loadWorkoutDraft, saveWorkoutDraft } from '../services/localStore';
+import { useDateFollowingToday } from '../utils/localDate';
 
 interface WorkoutPageProps {
   exercises: ExerciseDefinition[];
@@ -38,14 +40,6 @@ interface WorkoutPageProps {
   onAddCardio: (entry: CardioEntry) => void;
   onAddCustomExercise: (ex: ExerciseDefinition) => void;
   onJumpToScan: () => void;
-}
-
-interface DraftSet {
-  id: string;
-  weightKg: number;
-  bandLevel: BandLevel;
-  reps: number;
-  completed: boolean;
 }
 
 export const WorkoutPage: React.FC<WorkoutPageProps> = ({
@@ -63,9 +57,15 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
   const [equipFilter, setEquipFilter] = useState<'全部' | EquipmentType>('全部');
   const [muscleFilter, setMuscleFilter] = useState<'全部' | MuscleGroup>('全部');
 
-  const [activeScene, setActiveScene] = useState<WorkoutScene>('健身房');
-  const [selectedExercises, setSelectedExercises] = useState<ExerciseDefinition[]>([]);
-  const [draftSetsMap, setDraftSetsMap] = useState<Record<string, DraftSet[]>>({});
+  const [savedDraft] = useState(loadWorkoutDraft);
+  const [activeScene, setActiveScene] = useState<WorkoutScene>(savedDraft?.scene ?? '健身房');
+  const [selectedExercises, setSelectedExercises] = useState<ExerciseDefinition[]>(
+    savedDraft?.exercises ?? [],
+  );
+  const [draftDate, setDraftDate] = useState<string | null>(savedDraft?.date ?? null);
+  const [draftSetsMap, setDraftSetsMap] = useState<Record<string, DraftSet[]>>(
+    savedDraft?.sets ?? {},
+  );
   const [workoutSavedMsg, setWorkoutSavedMsg] = useState<string | null>(null);
 
   // Rest timer
@@ -82,15 +82,24 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
   const [customTimeBased, setCustomTimeBased] = useState(false);
 
   // Cardio form
-  const today = new Date().toISOString().slice(0, 10);
+  const { date: cardioDate, setDate: setCardioDate, today } = useDateFollowingToday();
   const [cardioType, setCardioType] = useState<CardioActivityType>('慢跑');
-  const [cardioDate, setCardioDate] = useState(today);
   const [cardioTime, setCardioTime] = useState('19:30');
   const [cardioDuration, setCardioDuration] = useState('40');
   const [cardioActiveKcal, setCardioActiveKcal] = useState('380');
   const [cardioAvgHr, setCardioAvgHr] = useState('145');
   const [cardioDistance, setCardioDistance] = useState('');
   const [cardioNotes, setCardioNotes] = useState('');
+
+  // A workout belongs to the day it was started, even if saved after midnight.
+  const workoutDate = draftDate ?? today;
+  useEffect(() => {
+    saveWorkoutDraft(
+      selectedExercises.length > 0
+        ? { date: workoutDate, scene: activeScene, exercises: selectedExercises, sets: draftSetsMap }
+        : null,
+    );
+  }, [workoutDate, activeScene, selectedExercises, draftSetsMap]);
 
   useEffect(() => {
     setSubMode(initialSubMode);
@@ -145,6 +154,7 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
       reps: prev[idx]?.reps ?? ex.defaultReps ?? 12,
       completed: false,
     }));
+    if (selectedExercises.length === 0) setDraftDate(today);
     setSelectedExercises((p) => [...p, ex]);
     setDraftSetsMap((m) => ({ ...m, [ex.id]: initialDrafts }));
   };
@@ -167,6 +177,7 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
         completed: false,
       }));
     }
+    setDraftDate(today);
     setSelectedExercises(list);
     setDraftSetsMap(map);
   };
@@ -219,7 +230,7 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
         out.push({
           id: r.id,
           sessionId: 'draft',
-          date: today,
+          date: workoutDate,
           scene: activeScene,
           equipmentType: ex.equipmentType,
           exerciseId: ex.id,
@@ -237,7 +248,7 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
       });
     }
     return out;
-  }, [selectedExercises, draftSetsMap, activeScene, today]);
+  }, [selectedExercises, draftSetsMap, activeScene, workoutDate]);
 
   const liveEffectiveSets = useMemo(
     () => calculateEffectiveSets(completedSessionSets),
@@ -428,7 +439,7 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
           {selectedExercises.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-white">進行中訓練（{activeScene}）</h3>
+                <h3 className="text-sm font-bold text-white">進行中訓練（{activeScene}{workoutDate !== today ? ` · ${workoutDate}` : ''}）</h3>
                 <button
                   onClick={handleSaveWorkout}
                   className="rounded-xl bg-fat px-4 py-2 text-xs font-bold text-canvas shadow hover:opacity-90"

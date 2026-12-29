@@ -1,4 +1,11 @@
-import { BodyMetricEntry, CardioEntry, DietEntry, StrengthSetEntry } from '../types/fitness';
+import {
+  BodyMetricEntry,
+  CardioEntry,
+  DietEntry,
+  StrengthSetEntry,
+  latestMeasured,
+  measuredDelta,
+} from '../types/fitness';
 
 export interface DerivedBodyPoint {
   date: string;
@@ -112,8 +119,10 @@ export function computeDerivedBodySeries(
     const windowSlice = sorted.slice(windowStart, idx + 1);
     const weightMa7 =
       windowSlice.reduce((sum, x) => sum + x.weightKg, 0) / windowSlice.length;
-    const fatMa7 =
-      windowSlice.reduce((sum, x) => sum + x.fatMassKg, 0) / windowSlice.length;
+    const fatReadings = windowSlice.filter((x) => x.fatMassKg > 0);
+    const fatMa7 = fatReadings.length
+      ? fatReadings.reduce((sum, x) => sum + x.fatMassKg, 0) / fatReadings.length
+      : 0;
 
     const hydrationPct =
       b.leanBodyMassKg > 0 && b.waterKg > 0
@@ -197,7 +206,18 @@ export function computeRecompSummary(
   const hasMultiDayTrend = trendDays >= 7 && series.length >= 2;
 
   const deltaWeight = latest.weightKg - trendStart.weightKg;
-  const deltaFat = latest.fatMassKg - trendStart.fatMassKg;
+
+  // Weight-only entries have no composition, so compare the days that do.
+  const fatPoints = windowPoints.filter((p) => p.fatMassKg > 0);
+  const fatStart = fatPoints[0];
+  const fatEnd = fatPoints[fatPoints.length - 1];
+  const fatSpanDays = fatStart
+    ? (new Date(fatEnd.fullDate).getTime() - new Date(fatStart.fullDate).getTime()) / 86400000
+    : 0;
+  const fatSpanWeight = fatStart ? fatEnd.weightKg - fatStart.weightKg : 0;
+  const latestWith = (key: 'ffmi' | 'fmi' | 'mfr' | 'hydrationPct' | 'leanBodyMassKg') =>
+    [...series].reverse().find((p) => p[key] > 0) ?? latest;
+  const latestLeanKg = latestWith('leanBodyMassKg').leanBodyMassKg;
 
   const weeklyWeightRateKg = hasMultiDayTrend
     ? round2((deltaWeight / trendDays) * 7)
@@ -209,14 +229,19 @@ export function computeRecompSummary(
 
   // Fat-loss quality: ratio of fat lost to total weight lost (only meaningful when losing >= 0.3 kg)
   const fatLossQualityPct =
-    hasMultiDayTrend && deltaWeight <= -0.3
-      ? round1(Math.max(0, Math.min(120, (deltaFat / deltaWeight) * 100)))
+    fatSpanDays >= 7 && fatSpanWeight <= -0.3
+      ? round1(
+          Math.max(
+            0,
+            Math.min(120, ((fatEnd.fatMassKg - fatStart.fatMassKg) / fatSpanWeight) * 100),
+          ),
+        )
       : null;
 
   // Ideal weight if maintaining current lean body mass at target body fat %
   const projectedWeightAtTargetBf =
-    latest.leanBodyMassKg > 0 && targetBodyFatPct > 0 && targetBodyFatPct < 60
-      ? round1(latest.leanBodyMassKg / (1 - targetBodyFatPct / 100))
+    latestLeanKg > 0 && targetBodyFatPct > 0 && targetBodyFatPct < 60
+      ? round1(latestLeanKg / (1 - targetBodyFatPct / 100))
       : null;
 
   // ETA to targetWeightKg based on weeklyWeightRateKg (when moving toward goal)
@@ -241,11 +266,11 @@ export function computeRecompSummary(
     daysSpan,
     heightM,
     heightSource: source,
-    latestFfmi: latest.ffmi,
-    latestFmi: latest.fmi,
-    latestMfr: latest.mfr,
-    latestHydrationPct: latest.hydrationPct,
-    isLatestHydrationOutlier: latest.isHydrationOutlier,
+    latestFfmi: latestWith('ffmi').ffmi,
+    latestFmi: latestWith('fmi').fmi,
+    latestMfr: latestWith('mfr').mfr,
+    latestHydrationPct: latestWith('hydrationPct').hydrationPct,
+    isLatestHydrationOutlier: latestWith('hydrationPct').isHydrationOutlier,
     weeklyWeightRateKg,
     weeklyWeightRatePct,
     fatLossQualityPct,
@@ -337,7 +362,7 @@ export function computeRelativeStrengthSeries(
       fullDate: date,
       estimated1Rm: est1Rm,
       relative1Rm: w && w > 0 ? round2(est1Rm / w) : null,
-      skeletalMuscleKg: nearestBody?.skeletalMuscleKg,
+      skeletalMuscleKg: nearestBody?.skeletalMuscleKg || undefined,
       weightKg: w,
     };
   });
@@ -381,6 +406,7 @@ export function computeNutritionCrossAnalysis(
     cardioByDate.set(c.date, (cardioByDate.get(c.date) || 0) + c.activeKcal);
   }
 
+  const sortedBody = [...bodyMetrics].sort((a, b) => a.date.localeCompare(b.date));
   const bodyByDate = new Map(bodyMetrics.map((b) => [b.date, b]));
 
   return [...byDate.keys()]
@@ -393,12 +419,18 @@ export function computeNutritionCrossAnalysis(
           .filter((b) => b.date <= date)
           .sort((a, b) => b.date.localeCompare(a.date))[0];
       const weightKg = body?.weightKg || 0;
-      const bmr = body?.bmrKcal || 0;
+      const bmr =
+        latestMeasured(
+          sortedBody.filter((b) => b.date <= date),
+          'bmrKcal',
+        )?.bmrKcal || 0;
       const cardioKcal = cardioByDate.get(date) || 0;
 
       const nextDate = new Date(new Date(date).getTime() + 86400000).toISOString().slice(0, 10);
       const currExact = bodyByDate.get(date);
       const nextExact = bodyByDate.get(nextDate);
+      const waterDelta =
+        currExact && nextExact ? measuredDelta(nextExact, currExact, 'waterPct') : null;
 
       return {
         date,
@@ -412,7 +444,7 @@ export function computeNutritionCrossAnalysis(
         nextDayWeightDelta:
           currExact && nextExact ? round2(nextExact.weightKg - currExact.weightKg) : null,
         nextDayWaterPctDelta:
-          currExact && nextExact ? round2(nextExact.waterPct - currExact.waterPct) : null,
+          waterDelta !== null ? round2(waterDelta) : null,
       };
     });
 }

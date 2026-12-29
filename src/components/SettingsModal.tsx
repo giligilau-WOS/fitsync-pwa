@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { AppSettings } from '../types/fitness';
 import { exportAllDataAsJson } from '../services/localStore';
+import { localDateString } from '../utils/localDate';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -37,8 +38,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!isOpen) return null;
 
+  // The draft can be older than the last sync, so keep the live sync state.
+  const saveDraft = () =>
+    onSaveSettings({ ...draft, lastSyncedAt: settings.lastSyncedAt, syncMode: settings.syncMode });
+
+  const handleReset = () => {
+    const pendingWarning =
+      pendingCount > 0 ? `\n\n注意：有 ${pendingCount} 筆尚未上傳的紀錄會永久消失。` : '';
+    const ok = window.confirm(
+      `確定要清空這台裝置上的所有紀錄嗎？Google 試算表的資料不受影響。${pendingWarning}`,
+    );
+    if (!ok) return;
+    onResetDemo();
+    setMessage('已清空本機紀錄（不影響 Google Sheet 雲端資料）。');
+  };
+
   const handleSave = () => {
-    onSaveSettings(draft);
+    saveDraft();
     setMessage('設定已儲存於本機裝置。');
     setTimeout(() => setMessage(null), 2500);
   };
@@ -47,7 +63,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setSyncing(true);
     setMessage(null);
     try {
-      onSaveSettings(draft);
+      saveDraft();
       await onSyncPull();
       setMessage('已從 Google Sheets 成功同步最新資料！');
     } catch (err) {
@@ -61,7 +77,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setSyncing(true);
     setMessage(null);
     try {
-      onSaveSettings(draft);
+      saveDraft();
       await onSyncPushPending();
       setMessage('待同步資料已成功寫入 Google Sheets！');
     } catch (err) {
@@ -76,7 +92,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `fitsync-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `fitsync-backup-${localDateString()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -238,10 +254,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 匯出備份
               </button>
               <button
-                onClick={() => {
-                  onResetDemo();
-                  setMessage('已清空本機紀錄（不影響 Google Sheet 雲端資料）。');
-                }}
+                onClick={handleReset}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-alert/30 bg-alert/10 px-3 py-2 text-xs font-medium text-alert hover:bg-alert/20"
               >
                 <RotateCcw className="h-3.5 w-3.5" />

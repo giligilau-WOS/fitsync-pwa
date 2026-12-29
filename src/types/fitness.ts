@@ -266,7 +266,8 @@ export function parseNumber(raw: unknown): number {
  * Parse a single row matching OKOK38604394 19-column export format.
  */
 export function parseOkokRow(row: unknown[]): BodyMetricEntry | null {
-  if (!row || row.length < 6) return null;
+  // The Sheets API trims trailing blanks, so a weight-only row can be just 3 cells.
+  if (!row || row.length < 3) return null;
   const rawDate = String(row[0] ?? '').trim();
   if (!/^\d{4}[/-]\d{1,2}[/-]\d{1,2}/.test(rawDate)) return null;
 
@@ -324,12 +325,34 @@ export function calculateEffectiveSets(sets: StrengthSetEntry[]): Record<MuscleG
   return totals;
 }
 
+type BodyNumberKey = Exclude<keyof BodyMetricEntry, 'id' | 'date' | 'time'>;
+
+/** Body metrics use 0 for "not measured". Latest entry (list sorted by date) that has the reading. */
+export function latestMeasured(
+  sorted: BodyMetricEntry[],
+  key: BodyNumberKey,
+): BodyMetricEntry | undefined {
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    if (sorted[i][key] > 0) return sorted[i];
+  }
+  return undefined;
+}
+
+/** curr - prev, or null when either day lacks the reading. */
+export function measuredDelta(
+  curr: BodyMetricEntry,
+  prev: BodyMetricEntry,
+  key: BodyNumberKey,
+): number | null {
+  return curr[key] > 0 && prev[key] > 0 ? curr[key] - prev[key] : null;
+}
+
 export interface NextDayDeltaRow {
   category: string;
   count: number;
   avgWeightDelta: number;
-  avgWaterPctDelta: number;
-  avgFatDelta: number;
+  avgWaterPctDelta: number | null; // null when no pair of days has the reading
+  avgFatDelta: number | null;
 }
 
 /**
@@ -351,7 +374,7 @@ export function calculateNextDayDeltas(
   }
   const strengthDates = new Set(strengthSets.map((s) => s.date));
 
-  const buckets: Record<string, { w: number[]; water: number[]; fat: number[] }> = {
+  const buckets: Record<string, { w: number[]; water: (number | null)[]; fat: (number | null)[] }> = {
     羽球隔日: { w: [], water: [], fat: [] },
     慢跑隔日: { w: [], water: [], fat: [] },
     重訓隔日: { w: [], water: [], fat: [] },
@@ -369,8 +392,8 @@ export function calculateNextDayDeltas(
     if (diffDays !== 1) continue;
 
     const dw = curr.weightKg - prev.weightKg;
-    const dWater = curr.waterPct - prev.waterPct;
-    const dFat = curr.fatMassKg - prev.fatMassKg;
+    const dWater = measuredDelta(curr, prev, 'waterPct');
+    const dFat = measuredDelta(curr, prev, 'fatMassKg');
 
     const prevCardio = cardioDates.get(prev.date);
     const didStrength = strengthDates.has(prev.date);
@@ -410,12 +433,17 @@ export function calculateNextDayDeltas(
   const avg = (arr: number[]) =>
     arr.length ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2)) : 0;
 
+  const avgMeasured = (arr: (number | null)[]) => {
+    const vals = arr.filter((v): v is number => v !== null);
+    return vals.length ? avg(vals) : null;
+  };
+
   return Object.entries(buckets).map(([category, vals]) => ({
     category,
     count: vals.w.length,
     avgWeightDelta: avg(vals.w),
-    avgWaterPctDelta: avg(vals.water),
-    avgFatDelta: avg(vals.fat),
+    avgWaterPctDelta: avgMeasured(vals.water),
+    avgFatDelta: avgMeasured(vals.fat),
   }));
 }
 
@@ -424,21 +452,21 @@ export function bodyMetricToOkokRow(entry: BodyMetricEntry): (string | number)[]
     toDisplayDate(entry.date),
     entry.time,
     entry.weightKg,
-    entry.bmi,
-    entry.bodyFatPct,
-    entry.fatMassKg,
-    entry.skeletalMusclePct,
-    entry.skeletalMuscleKg,
-    entry.muscleRatioPct,
-    entry.muscleMassKg,
-    entry.visceralFat,
-    entry.waterPct,
-    entry.waterKg,
-    entry.bmrKcal,
-    entry.obesityPct,
-    entry.boneMassKg,
-    entry.proteinPct,
-    entry.leanBodyMassKg,
-    entry.bodyAge,
+    entry.bmi || '',
+    entry.bodyFatPct || '',
+    entry.fatMassKg || '',
+    entry.skeletalMusclePct || '',
+    entry.skeletalMuscleKg || '',
+    entry.muscleRatioPct || '',
+    entry.muscleMassKg || '',
+    entry.visceralFat || '',
+    entry.waterPct || '',
+    entry.waterKg || '',
+    entry.bmrKcal || '',
+    entry.obesityPct || '',
+    entry.boneMassKg || '',
+    entry.proteinPct || '',
+    entry.leanBodyMassKg || '',
+    entry.bodyAge || '',
   ];
 }

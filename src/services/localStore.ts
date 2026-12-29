@@ -1,5 +1,6 @@
 import {
   AppSettings,
+  BandLevel,
   BodyMetricEntry,
   CardioEntry,
   DietEntry,
@@ -7,6 +8,7 @@ import {
   PendingSyncItem,
   StrengthSetEntry,
   WaterEntry,
+  WorkoutScene,
   WorkoutTemplate,
   parseOkokRow,
 } from '../types/fitness';
@@ -22,6 +24,7 @@ const KEYS = {
   templates: 'fitsync_templates_v1',
   settings: 'fitsync_settings_v1',
   pending: 'fitsync_pending_sync_v1',
+  workoutDraft: 'fitsync_workout_draft_v1',
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -143,10 +146,10 @@ export function enqueuePendingSync(
   payload: BodyMetricEntry | CardioEntry | StrengthSetEntry | DietEntry | WaterEntry,
 ): PendingSyncItem[] {
   const current = loadPendingSync();
-  // Deduplicate pending water entry per date so rapid taps only sync the latest total
+  // Water (per date) and body (per date + time) are replaced, so only the latest value syncs
   const filtered =
-    type === 'water'
-      ? current.filter((item) => !(item.type === 'water' && item.payload.id === payload.id))
+    type === 'water' || type === 'body'
+      ? current.filter((item) => !(item.type === type && item.payload.id === payload.id))
       : current;
   const next: PendingSyncItem[] = [
     ...filtered,
@@ -154,6 +157,53 @@ export function enqueuePendingSync(
   ];
   savePendingSync(next);
   return next;
+}
+
+export function enqueuePendingSyncMany(type: 'body', payloads: BodyMetricEntry[]): PendingSyncItem[] {
+  const now = Date.now();
+  const next: PendingSyncItem[] = [
+    ...loadPendingSync(),
+    ...payloads.map((payload, i) => ({
+      id: `${type}_${payload.id}_${now}_${i}`,
+      type,
+      payload,
+      createdAt: new Date(now).toISOString(),
+    })),
+  ];
+  savePendingSync(next);
+  return next;
+}
+
+export function removePendingSync(ids: string[]): PendingSyncItem[] {
+  const drop = new Set(ids);
+  const next = loadPendingSync().filter((item) => !drop.has(item.id));
+  savePendingSync(next);
+  return next;
+}
+
+export interface DraftSet {
+  id: string;
+  weightKg: number;
+  bandLevel: BandLevel;
+  reps: number;
+  completed: boolean;
+}
+
+/** Unsaved workout, kept so switching tabs or reloading does not lose it. */
+export interface WorkoutDraft {
+  date: string;
+  scene: WorkoutScene;
+  exercises: ExerciseDefinition[];
+  sets: Record<string, DraftSet[]>;
+}
+
+export function loadWorkoutDraft(): WorkoutDraft | null {
+  return readJson<WorkoutDraft | null>(KEYS.workoutDraft, null);
+}
+
+export function saveWorkoutDraft(draft: WorkoutDraft | null): void {
+  if (draft) writeJson(KEYS.workoutDraft, draft);
+  else localStorage.removeItem(KEYS.workoutDraft);
 }
 
 /**
@@ -200,4 +250,5 @@ export function resetToDemoData(): void {
   localStorage.removeItem(KEYS.diet);
   localStorage.removeItem(KEYS.water);
   localStorage.removeItem(KEYS.pending);
+  localStorage.removeItem(KEYS.workoutDraft);
 }

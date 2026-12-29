@@ -7,6 +7,7 @@ import {
   MealType,
   WaterEntry,
 } from '../types/fitness';
+import { useDateFollowingToday } from '../utils/localDate';
 
 interface DietPageProps {
   dietEntries: DietEntry[];
@@ -37,16 +38,14 @@ export const DietPage: React.FC<DietPageProps> = ({
   onRefresh,
   isSyncing = false,
 }) => {
-  const today = new Date().toISOString().slice(0, 10);
+  const { date: selectedDate, setDate: setSelectedDate, today } = useDateFollowingToday();
   const availableDates = useMemo(() => {
     const set = new Set(dietEntries.map((d) => d.date));
     set.add(today);
+    set.add(selectedDate);
     return [...set].sort((a, b) => b.localeCompare(a));
-  }, [dietEntries, today]);
+  }, [dietEntries, today, selectedDate]);
 
-  const [selectedDate, setSelectedDate] = useState<string>(() =>
-    dietEntries.length > 0 ? dietEntries[0].date : today,
-  );
   const [showForm, setShowForm] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -260,7 +259,7 @@ export const DietPage: React.FC<DietPageProps> = ({
                   <Droplets className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white">今日飲水量</h3>
+                  <h3 className="text-sm font-bold text-white">{selectedDate === today ? '今日飲水量' : `${selectedDate} 飲水量`}</h3>
                   <p className="text-[10px] text-slate-400">
                     建議 {waterGoalMl.toLocaleString()} ml（運動日可再 +500–800 ml）
                   </p>

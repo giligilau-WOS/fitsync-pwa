@@ -14,17 +14,22 @@ import {
   YAxis,
   CartesianGrid,
 } from 'recharts';
-import { BodyMetricEntry } from '../types/fitness';
+import { BodyMetricEntry, latestMeasured } from '../types/fitness';
+import { estimateHeightM } from '../utils/advancedMetrics';
+import { useDateFollowingToday } from '../utils/localDate';
 import { parseOkokCsvText } from '../services/localStore';
 
 interface ScaleAndScanPageProps {
   bodyMetrics: BodyMetricEntry[];
+  heightCm?: number;
   onAddBodyMetric: (entry: BodyMetricEntry) => void;
   onImportBodyMetrics: (entries: BodyMetricEntry[]) => void;
   onOpenSettings: () => void;
 }
 
-const METRIC_OPTIONS: { key: keyof BodyMetricEntry; label: string; unit: string; color: string }[] = [
+type MetricKey = Exclude<keyof BodyMetricEntry, 'id' | 'date' | 'time'>;
+
+const METRIC_OPTIONS: { key: MetricKey; label: string; unit: string; color: string }[] = [
   { key: 'weightKg', label: '體重', unit: 'kg', color: '#10B981' },
   { key: 'bodyFatPct', label: '脂肪率', unit: '%', color: '#F97316' },
   { key: 'fatMassKg', label: '脂肪重量', unit: 'kg', color: '#F97316' },
@@ -39,8 +44,11 @@ const METRIC_OPTIONS: { key: keyof BodyMetricEntry; label: string; unit: string;
   { key: 'bodyAge', label: '身體年齡', unit: '歲', color: '#FB7185' },
 ];
 
+const shown = (value: number, unit: string) => (value > 0 ? `${value}${unit}` : '--');
+
 export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
   bodyMetrics,
+  heightCm,
   onAddBodyMetric,
   onImportBodyMetrics,
   onOpenSettings,
@@ -49,7 +57,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [selectedMetric, setSelectedMetric] = useState<keyof BodyMetricEntry>('weightKg');
+  const [selectedMetric, setSelectedMetric] = useState<MetricKey>('weightKg');
   const activeMetricInfo = METRIC_OPTIONS.find((m) => m.key === selectedMetric) || METRIC_OPTIONS[0];
 
   const sortedBody = useMemo(
@@ -59,14 +67,20 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
   const latest = sortedBody[sortedBody.length - 1];
 
   // Quick manual entry state
-  const today = new Date().toISOString().slice(0, 10);
-  const [date, setDate] = useState(today);
+  // Fields start empty so an old reading is never saved as a new measurement.
+  const { date, setDate } = useDateFollowingToday();
   const [time, setTime] = useState('06:30');
-  const [weightKg, setWeightKg] = useState(latest ? String(latest.weightKg) : '');
-  const [bodyFatPct, setBodyFatPct] = useState(latest ? String(latest.bodyFatPct) : '');
-  const [skeletalMuscleKg, setSkeletalMuscleKg] = useState(latest ? String(latest.skeletalMuscleKg) : '');
-  const [waterPct, setWaterPct] = useState(latest ? String(latest.waterPct) : '');
-  const [bmrKcal, setBmrKcal] = useState(latest ? String(latest.bmrKcal) : '');
+  const [weightKg, setWeightKg] = useState('');
+  const [bodyFatPct, setBodyFatPct] = useState('');
+  const [skeletalMuscleKg, setSkeletalMuscleKg] = useState('');
+  const [waterPct, setWaterPct] = useState('');
+  const [bmrKcal, setBmrKcal] = useState('');
+
+  const lastValueHint = (key: MetricKey) => {
+    const last = latestMeasured(sortedBody, key);
+    return last ? `上次 ${last[key]}` : key === 'weightKg' ? '' : '選填';
+  };
+  const metricSeries = sortedBody.filter((b) => b[selectedMetric] > 0);
 
   const handleCsvUpload = async (file: File) => {
     setErrorMsg(null);
@@ -93,31 +107,41 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
       setErrorMsg('請填入有效的體重數值。');
       return;
     }
-    const bf = Number(bodyFatPct) || latest?.bodyFatPct || 0;
-    const fatMassKg = Number(((w * bf) / 100).toFixed(1));
+    const bf = Number(bodyFatPct) || 0;
+    const muscle = Number(skeletalMuscleKg) || 0;
+    const water = Number(waterPct) || 0;
+    const round1 = (n: number) => Number(n.toFixed(1));
+    const fatMassKg = round1((w * bf) / 100);
+    const { heightM } = estimateHeightM(bodyMetrics, heightCm);
+    // 0 = not measured. Only fill in what follows from the numbers typed here.
     const entry: BodyMetricEntry = {
       id: `body_${date}_${time.replace(':', '')}`,
       date,
       time,
       weightKg: w,
-      bmi: latest?.bmi || 0,
+      bmi: heightM > 0 ? round1(w / (heightM * heightM)) : 0,
       bodyFatPct: bf,
       fatMassKg,
-      skeletalMusclePct: latest?.skeletalMusclePct || 0,
-      skeletalMuscleKg: Number(skeletalMuscleKg) || latest?.skeletalMuscleKg || 0,
-      muscleRatioPct: latest?.muscleRatioPct || 0,
-      muscleMassKg: latest?.muscleMassKg || 0,
-      visceralFat: latest?.visceralFat || 0,
-      waterPct: Number(waterPct) || latest?.waterPct || 0,
-      waterKg: Number(((w * (Number(waterPct) || latest?.waterPct || 0)) / 100).toFixed(1)),
-      bmrKcal: Number(bmrKcal) || latest?.bmrKcal || 0,
-      obesityPct: latest?.obesityPct || 0,
-      boneMassKg: latest?.boneMassKg || 0,
-      proteinPct: latest?.proteinPct || 0,
-      leanBodyMassKg: Number((w - fatMassKg).toFixed(1)),
-      bodyAge: latest?.bodyAge || 0,
+      skeletalMusclePct: round1((muscle / w) * 100),
+      skeletalMuscleKg: muscle,
+      muscleRatioPct: 0,
+      muscleMassKg: 0,
+      visceralFat: 0,
+      waterPct: water,
+      waterKg: round1((w * water) / 100),
+      bmrKcal: Number(bmrKcal) || 0,
+      obesityPct: 0,
+      boneMassKg: 0,
+      proteinPct: 0,
+      leanBodyMassKg: bf > 0 ? round1(w - fatMassKg) : 0,
+      bodyAge: 0,
     };
     onAddBodyMetric(entry);
+    setWeightKg('');
+    setBodyFatPct('');
+    setSkeletalMuscleKg('');
+    setWaterPct('');
+    setBmrKcal('');
     setSuccessMsg(`已儲存體重紀錄：${entry.date} ${entry.weightKg} kg！`);
     setTimeout(() => setSuccessMsg(null), 3500);
   };
@@ -186,6 +210,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
               type="number"
               step="0.05"
               value={weightKg}
+              placeholder={lastValueHint('weightKg')}
               onChange={(e) => setWeightKg(e.target.value)}
               className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm font-bold text-fat"
             />
@@ -196,6 +221,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
               type="number"
               step="0.1"
               value={bodyFatPct}
+              placeholder={lastValueHint('bodyFatPct')}
               onChange={(e) => setBodyFatPct(e.target.value)}
               className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm font-bold text-cardio"
             />
@@ -206,6 +232,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
               type="number"
               step="0.1"
               value={skeletalMuscleKg}
+              placeholder={lastValueHint('skeletalMuscleKg')}
               onChange={(e) => setSkeletalMuscleKg(e.target.value)}
               className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm font-bold text-strength"
             />
@@ -216,6 +243,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
               type="number"
               step="0.1"
               value={waterPct}
+              placeholder={lastValueHint('waterPct')}
               onChange={(e) => setWaterPct(e.target.value)}
               className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm text-white"
             />
@@ -226,6 +254,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
               type="number"
               step="0.1"
               value={bmrKcal}
+              placeholder={lastValueHint('bmrKcal')}
               onChange={(e) => setBmrKcal(e.target.value)}
               className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm text-white"
             />
@@ -260,7 +289,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-white">19 項體組成指標趨勢</h3>
           <span className="text-xs font-bold" style={{ color: activeMetricInfo.color }}>
-            最新：{latest ? String(latest[selectedMetric]) : '--'} {activeMetricInfo.unit}
+            最新：{latestMeasured(sortedBody, selectedMetric)?.[selectedMetric] ?? '--'} {activeMetricInfo.unit}
           </span>
         </div>
 
@@ -288,7 +317,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={sortedBody} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+              <LineChart data={metricSeries} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
                 <XAxis
                   dataKey="date"
@@ -333,22 +362,22 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
             {[
               ['體重', `${latest.weightKg} kg`],
-              ['BMI', `${latest.bmi}`],
-              ['脂肪率', `${latest.bodyFatPct}%`],
-              ['脂肪重量', `${latest.fatMassKg} kg`],
-              ['骨骼肌率', `${latest.skeletalMusclePct}%`],
-              ['骨骼肌重量', `${latest.skeletalMuscleKg} kg`],
-              ['肌肉比例', `${latest.muscleRatioPct}%`],
-              ['肌肉重量', `${latest.muscleMassKg} kg`],
-              ['內臟脂肪率', `${latest.visceralFat}`],
-              ['水分比例', `${latest.waterPct}%`],
-              ['水含量', `${latest.waterKg} kg`],
-              ['基礎代謝率', `${latest.bmrKcal} kcal`],
-              ['肥胖度', `${latest.obesityPct}%`],
-              ['骨量', `${latest.boneMassKg} kg`],
-              ['蛋白質', `${latest.proteinPct}%`],
-              ['去脂體重', `${latest.leanBodyMassKg} kg`],
-              ['身體年齡', `${latest.bodyAge} 歲`],
+              ['BMI', shown(latest.bmi, '')],
+              ['脂肪率', shown(latest.bodyFatPct, '%')],
+              ['脂肪重量', shown(latest.fatMassKg, ' kg')],
+              ['骨骼肌率', shown(latest.skeletalMusclePct, '%')],
+              ['骨骼肌重量', shown(latest.skeletalMuscleKg, ' kg')],
+              ['肌肉比例', shown(latest.muscleRatioPct, '%')],
+              ['肌肉重量', shown(latest.muscleMassKg, ' kg')],
+              ['內臟脂肪率', shown(latest.visceralFat, '')],
+              ['水分比例', shown(latest.waterPct, '%')],
+              ['水含量', shown(latest.waterKg, ' kg')],
+              ['基礎代謝率', shown(latest.bmrKcal, ' kcal')],
+              ['肥胖度', latest.obesityPct ? `${latest.obesityPct}%` : '--'],
+              ['骨量', shown(latest.boneMassKg, ' kg')],
+              ['蛋白質', shown(latest.proteinPct, '%')],
+              ['去脂體重', shown(latest.leanBodyMassKg, ' kg')],
+              ['身體年齡', shown(latest.bodyAge, ' 歲')],
             ].map(([label, val]) => (
               <div key={label} className="rounded-xl bg-elevated/70 px-3 py-2">
                 <p className="text-[10px] text-slate-400">{label}</p>

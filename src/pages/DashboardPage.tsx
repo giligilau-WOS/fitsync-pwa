@@ -14,6 +14,7 @@ import {
   CardioEntry,
   StrengthSetEntry,
   calculateEffectiveSets,
+  latestMeasured,
 } from '../types/fitness';
 
 interface DashboardPageProps {
@@ -50,8 +51,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   const firstBody = sortedBody[0];
   const totalWeightLoss = latest && firstBody ? Number((latest.weightKg - firstBody.weightKg).toFixed(2)) : 0;
-  const totalFatLoss = latest && firstBody ? Number((latest.fatMassKg - firstBody.fatMassKg).toFixed(2)) : 0;
-  const muscleChange = latest && firstBody ? Number((latest.skeletalMuscleKg - firstBody.skeletalMuscleKg).toFixed(2)) : 0;
+  // Weight-only entries carry no composition: compare / show the days that were measured.
+  const changeOf = (key: 'fatMassKg' | 'skeletalMuscleKg') => {
+    const start = sortedBody.find((b) => b[key] > 0);
+    const end = latestMeasured(sortedBody, key);
+    return start && end ? Number((end[key] - start[key]).toFixed(2)) : 0;
+  };
+  const totalFatLoss = changeOf('fatMassKg');
+  const muscleChange = changeOf('skeletalMuscleKg');
+  const fatEntry = latestMeasured(sortedBody, 'bodyFatPct');
+  const compositionIsOlder = Boolean(latest && fatEntry && fatEntry.date !== latest.date);
 
   // Last 7 days relative to latest available date
   const refDateMs = latest ? new Date(latest.date).getTime() : Date.now();
@@ -178,30 +187,35 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="rounded-xl bg-canvas/60 p-3">
             <p className="text-[11px] text-slate-400">體脂率 / 脂肪重</p>
             <p className="mt-1 text-base font-bold text-fat">
-              {latest?.bodyFatPct ?? '--'}%
-              <span className="ml-1 text-xs font-normal text-slate-400">({latest?.fatMassKg ?? '--'}kg)</span>
+              {fatEntry?.bodyFatPct ?? '--'}%
+              <span className="ml-1 text-xs font-normal text-slate-400">({fatEntry?.fatMassKg || '--'}kg)</span>
             </p>
           </div>
           <div className="rounded-xl bg-canvas/60 p-3">
             <p className="text-[11px] text-slate-400">骨骼肌重量</p>
             <p className="mt-1 text-base font-bold text-strength">
-              {latest?.skeletalMuscleKg ?? '--'} <span className="text-xs font-normal text-slate-400">kg</span>
+              {latestMeasured(sortedBody, 'skeletalMuscleKg')?.skeletalMuscleKg ?? '--'} <span className="text-xs font-normal text-slate-400">kg</span>
             </p>
           </div>
           <div className="rounded-xl bg-canvas/60 p-3">
             <p className="text-[11px] text-slate-400">基礎代謝 (BMR)</p>
             <p className="mt-1 text-base font-bold text-slate-100">
-              {latest ? Math.round(latest.bmrKcal) : '--'} <span className="text-xs font-normal text-slate-400">kcal</span>
+              {Math.round(latestMeasured(sortedBody, 'bmrKcal')?.bmrKcal ?? 0) || '--'} <span className="text-xs font-normal text-slate-400">kcal</span>
             </p>
           </div>
           <div className="rounded-xl bg-canvas/60 p-3">
             <p className="text-[11px] text-slate-400">內臟脂肪 / 身體年齡</p>
             <p className="mt-1 text-base font-bold text-alert">
-              {latest?.visceralFat ?? '--'}
-              <span className="ml-1.5 text-xs font-normal text-slate-400">/ {latest?.bodyAge ?? '--'} 歲</span>
+              {latestMeasured(sortedBody, 'visceralFat')?.visceralFat ?? '--'}
+              <span className="ml-1.5 text-xs font-normal text-slate-400">/ {latestMeasured(sortedBody, 'bodyAge')?.bodyAge ?? '--'} 歲</span>
             </p>
           </div>
         </div>
+        {compositionIsOlder && (
+          <p className="mt-2 text-[11px] text-slate-500">
+            最新一筆沒有體脂，體脂為 {fatEntry?.date} 的量測值
+          </p>
+        )}
       </div>
 
       {/* Quick Actions */}

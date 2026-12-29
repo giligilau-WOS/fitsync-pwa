@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from 'vitest';
+import { SheetData, isAlreadyInSheet, mergePendingIntoPulled } from '../services/pendingMerge';
+import {
+  BodyMetricEntry,
+  PendingSyncItem,
+  bodyMetricToOkokRow,
+  calculateNextDayDeltas,
+  parseOkokRow,
+} from '../types/fitness';
+import { computeRecompSummary } from '../utils/advancedMetrics';
+import { localDateString } from '../utils/localDate';
+
+const empty: SheetData = { bodyMetrics: [], cardio: [], strength: [], diet: [], water: [] };
+const pend = (type: PendingSyncItem['type'], payload: unknown): PendingSyncItem => ({
+  id: 'p',
+  type,
+  payload: payload as PendingSyncItem['payload'],
+  createdAt: '',
+});
+const body = (date: string, time: string, weightKg: number, bodyFatPct = 0): BodyMetricEntry =>
+  parseOkokRow([
+    date, time, weightKg, 0, bodyFatPct, (weightKg * bodyFatPct) / 100,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    bodyFatPct ? weightKg * (1 - bodyFatPct / 100) : 0,
+  ])!;
+
+describe('local dates', () => {
+  it('uses the local calendar day before 8am in Taipei', () => {
+    vi.stubEnv('TZ', 'Asia/Taipei');
+    expect(localDateString(new Date('2026-05-20T06:40:00+08:00'))).toBe('2026-05-20');
+    vi.unstubAllEnvs();
+  });
+});
+
+describe('pending records and pulls', () => {
+  it('keeps records that are not uploaded yet', () => {
+    const water = { id: '2026-05-20', date: '2026-05-20', totalMl: 1700 };
+    const merged = mergePendingIntoPulled(
+      { ...empty, water: [{ ...water, totalMl: 500 }] },
+      [pend('water', water), pend('diet', { id: 'd1', date: '2026-05-20', time: '08:00' })],
+    );
+    expect(merged.water).toEqual([water]);
+    expect(merged.diet).toHaveLength(1);
+  });
+
+  it('recognises an already uploaded weigh-in but not a corrected one', () => {
+    const sheet = { ...empty, bodyMetrics: [body('2026/5/20', '6:30', 80)] };
+    expect(isAlreadyInSheet(pend('body', body('2026-05-20', '06:30', 80)), sheet)).toBe(true);
+    expect(isAlreadyInSheet(pend('body', body('2026-05-20', '06:30', 79)), sheet)).toBe(false);
+  });
+});
+
+describe('weight-only entries', () => {
+  it('round-trips through a sheet row with trailing blanks trimmed', () => {
+    const row = bodyMetricToOkokRow(body('2026-05-20', '06:30', 80));
+    expect(row.slice(3).every((c) => c === '')).toBe(true);
+    expect(parseOkokRow(row.slice(0, 3))?.weightKg).toBe(80);
+  });
+
+  it('does not count missing body fat as lost fat', () => {
+    const list = [body('2026-05-01', '06:30', 82, 25), body('2026-05-09', '06:30', 81, 24.5)];
+    const before = computeRecompSummary(list, 75, 20);
+    const after = computeRecompSummary([...list, body('2026-05-10', '06:30', 80.9)], 75, 20);
+    expect(after.fatLossQualityPct).toBe(before.fatLossQualityPct);
+    expect(after.projectedWeightAtTargetBf).toBe(before.projectedWeightAtTargetBf);
+
+    const rest = calculateNextDayDeltas([list[1], body('2026-05-10', '06:30', 80.9)], [], []).find(
+      (r) => r.category === '休息日隔日',
+    )!;
+    expect(rest.count).toBe(1);
+    expect(rest.avgFatDelta).toBeNull();
+  });
+});

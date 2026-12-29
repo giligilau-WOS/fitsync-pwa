@@ -22,6 +22,7 @@ import {
 } from './types/fitness';
 import {
   enqueuePendingSync,
+  enqueuePendingSyncMany,
   loadAllExercises,
   loadBodyMetrics,
   loadCardioEntries,
@@ -32,18 +33,18 @@ import {
   loadStrengthSets,
   loadTemplates,
   loadWaterEntries,
+  removePendingSync,
   resetToDemoData,
   saveBodyMetrics,
   saveCardioEntries,
   saveCustomExercises,
   saveDietEntries,
-  savePendingSync,
   saveSettings,
   saveStrengthSets,
   saveWaterEntries,
 } from './services/localStore';
 import {
-  appendBodyMetricRow,
+  appendBodyMetricRows,
   appendCardioRow,
   appendDietRow,
   appendStrengthRows,
@@ -53,6 +54,7 @@ import {
   pullAllFromPublicCsv,
   requestGoogleAccessToken,
 } from './services/googleSheets';
+import { bodyKey, isAlreadyInSheet, mergePendingIntoPulled } from './services/pendingMerge';
 import { DashboardPage } from './pages/DashboardPage';
 import { WorkoutPage } from './pages/WorkoutPage';
 import { ScaleAndScanPage } from './pages/ScaleAndScanPage';
@@ -84,6 +86,7 @@ export function App() {
   const [templates] = useState<WorkoutTemplate[]>(() => loadTemplates());
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [pendingSync, setPendingSync] = useState<PendingSyncItem[]>(() => loadPendingSync());
+  const [resetCount, setResetCount] = useState(0);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -120,15 +123,15 @@ export function App() {
     saveSettings(next);
   };
 
-  const ensureToken = async () => {
+  const ensureToken = async (clientId: string) => {
     const existing = getCachedGoogleToken();
     if (existing) return existing;
-    return requestGoogleAccessToken(settings.googleClientId);
+    return requestGoogleAccessToken(clientId);
   };
 
   const handleSyncPull = async () => {
     const currentSettings = loadSettings();
-    const sid = (currentSettings.spreadsheetId || settings.spreadsheetId || '').trim();
+    const sid = currentSettings.spreadsheetId.trim();
     if (!sid) {
       setSyncNotice({ kind: 'err', text: '請先點「設定」填入 Google 試算表 ID。' });
       setSettingsOpen(true);
@@ -137,28 +140,33 @@ export function App() {
     setIsSyncing(true);
     setSyncNotice(null);
     try {
+      const pendingBefore = loadPendingSync();
       let pulled;
-      if ((currentSettings.googleClientId || settings.googleClientId || '').trim()) {
-        const token = await ensureToken();
+      if (currentSettings.googleClientId.trim()) {
+        const token = await ensureToken(currentSettings.googleClientId);
         pulled = await pullAllFromGoogleSheets(sid, token);
       } else {
         pulled = await pullAllFromPublicCsv(sid);
       }
-      setBodyMetrics(pulled.bodyMetrics);
-      setCardioEntries(pulled.cardio);
-      setStrengthSets(pulled.strength);
-      setDietEntries(pulled.diet);
-      setWaterEntries(pulled.water);
-      const nextSettings: AppSettings = {
-        ...currentSettings,
-        spreadsheetId: sid,
+      // Include items uploaded or added while the pull was in flight; later entries win.
+      const pending = [...pendingBefore, ...loadPendingSync()];
+      const merged = mergePendingIntoPulled(pulled, pending);
+      setBodyMetrics(merged.bodyMetrics);
+      setCardioEntries(merged.cardio);
+      setStrengthSets(merged.strength);
+      setDietEntries(merged.diet);
+      setWaterEntries(merged.water);
+      handleSaveSettings({
+        ...loadSettings(),
         syncMode: 'google_sheets',
         lastSyncedAt: new Date().toISOString(),
-      };
-      handleSaveSettings(nextSettings);
+      });
+      const waiting = loadPendingSync().length;
       setSyncNotice({
         kind: 'ok',
-        text: `已更新：體重 ${pulled.bodyMetrics.length}、有氧 ${pulled.cardio.length}、重訓 ${pulled.strength.length} 組、飲食 ${pulled.diet.length} 餐、飲水 ${pulled.water.length} 天`,
+        text:
+          `已更新：體重 ${pulled.bodyMetrics.length}、有氧 ${pulled.cardio.length}、重訓 ${pulled.strength.length} 組、飲食 ${pulled.diet.length} 餐、飲水 ${pulled.water.length} 天` +
+          (waiting > 0 ? `。另有 ${waiting} 筆尚未上傳，已保留在本機` : ''),
       });
       setTimeout(() => setSyncNotice(null), 4500);
     } catch (err) {
@@ -171,42 +179,63 @@ export function App() {
   };
 
   const handleSyncPushPending = async () => {
-    const token = await ensureToken();
-    const items = loadPendingSync();
-    const strengthBatch: StrengthSetEntry[] = [];
+    // Read from storage: the settings dialog saves just before calling this.
+    const { spreadsheetId, googleClientId } = loadSettings();
+    const sid = spreadsheetId.trim();
+    if (!sid) throw new Error('請先填入 Google 試算表 ID。');
+    const token = await ensureToken(googleClientId);
+    const markUploaded = (items: PendingSyncItem[]) =>
+      setPendingSync(removePendingSync(items.map((x) => x.id)));
 
-    for (const item of items) {
-      if (item.type === 'body') {
-        await appendBodyMetricRow(settings.spreadsheetId, token, item.payload as BodyMetricEntry);
-      } else if (item.type === 'cardio') {
-        await appendCardioRow(settings.spreadsheetId, token, item.payload as CardioEntry);
+    const sheet = await pullAllFromGoogleSheets(sid, token);
+    const items = loadPendingSync();
+    markUploaded(items.filter((x) => isAlreadyInSheet(x, sheet)));
+    const todo = items.filter((x) => !isAlreadyInSheet(x, sheet));
+
+    // Drop each item from the queue as soon as it is written, so a retry never repeats it.
+    const body = todo.filter((x) => x.type === 'body');
+    if (body.length > 0) {
+      await appendBodyMetricRows(sid, token, body.map((x) => x.payload as BodyMetricEntry));
+      markUploaded(body);
+    }
+    for (const item of todo) {
+      if (item.type === 'cardio') {
+        await appendCardioRow(sid, token, item.payload as CardioEntry);
       } else if (item.type === 'diet') {
-        await appendDietRow(settings.spreadsheetId, token, item.payload as DietEntry);
+        await appendDietRow(sid, token, item.payload as DietEntry);
       } else if (item.type === 'water') {
-        await appendWaterRow(settings.spreadsheetId, token, item.payload as WaterEntry);
-      } else if (item.type === 'strength') {
-        strengthBatch.push(item.payload as StrengthSetEntry);
+        await appendWaterRow(sid, token, item.payload as WaterEntry);
+      } else {
+        continue;
       }
+      markUploaded([item]);
     }
-    if (strengthBatch.length > 0) {
-      await appendStrengthRows(settings.spreadsheetId, token, strengthBatch);
+    const strength = todo.filter((x) => x.type === 'strength');
+    if (strength.length > 0) {
+      await appendStrengthRows(sid, token, strength.map((x) => x.payload as StrengthSetEntry));
+      markUploaded(strength);
     }
-    savePendingSync([]);
-    setPendingSync([]);
-    handleSaveSettings({ ...settings, lastSyncedAt: new Date().toISOString() });
+    handleSaveSettings({ ...loadSettings(), lastSyncedAt: new Date().toISOString() });
   };
 
   const handleAddBodyMetric = (entry: BodyMetricEntry) => {
     setBodyMetrics((prev) =>
-      [...prev.filter((p) => p.id !== entry.id), entry].sort((a, b) => a.date.localeCompare(b.date)),
+      [...prev.filter((p) => bodyKey(p) !== bodyKey(entry)), entry].sort((a, b) => a.date.localeCompare(b.date)),
     );
     setPendingSync(enqueuePendingSync('body', entry));
   };
 
   const handleImportBodyMetrics = (entries: BodyMetricEntry[]) => {
+    // Queue new rows for upload; otherwise the next pull would drop them.
+    const known = new Map(bodyMetrics.map((x) => [bodyKey(x), x]));
+    const fresh = entries.filter((e) => {
+      const old = known.get(bodyKey(e));
+      return !old || old.weightKg !== e.weightKg || old.bodyFatPct !== e.bodyFatPct;
+    });
+    if (fresh.length > 0) setPendingSync(enqueuePendingSyncMany('body', fresh));
     setBodyMetrics((prev) => {
-      const map = new Map(prev.map((x) => [x.id, x]));
-      for (const e of entries) map.set(e.id, e);
+      const map = new Map(prev.map((x) => [bodyKey(x), x]));
+      for (const e of entries) map.set(bodyKey(e), e);
       return [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
     });
   };
@@ -251,6 +280,7 @@ export function App() {
     setDietEntries(loadDietEntries());
     setWaterEntries(loadWaterEntries());
     setPendingSync([]);
+    setResetCount((n) => n + 1);
   };
 
   const latestWeightKg =
@@ -371,6 +401,7 @@ export function App() {
 
           {activeTab === 'workout' && (
             <WorkoutPage
+              key={resetCount}
               exercises={exercises}
               templates={templates}
               strengthSets={strengthSets}
@@ -401,6 +432,7 @@ export function App() {
           {activeTab === 'scale' && (
             <ScaleAndScanPage
               bodyMetrics={bodyMetrics}
+              heightCm={settings.heightCm}
               onAddBodyMetric={handleAddBodyMetric}
               onImportBodyMetrics={handleImportBodyMetrics}
               onOpenSettings={() => setSettingsOpen(true)}
