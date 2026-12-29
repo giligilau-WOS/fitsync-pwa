@@ -456,7 +456,7 @@ export function App() {
       {/* Desktop Sidebar */}
       <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col md:border-r md:border-borderSubtle md:bg-surface md:p-5">
         <div className="flex items-center gap-2.5 pb-6">
-          <img src="./icon.svg" alt="FitSync" className="h-9 w-9 rounded-xl" />
+          <img src="./icon-192.png" alt="FitSync" className="h-9 w-9 rounded-xl" />
           <div>
             <h1 className="text-base font-extrabold tracking-tight text-white">FitSync</h1>
             <p className="text-[11px] text-slate-400">減重 × 飲食 × 肌力追蹤</p>
@@ -501,7 +501,7 @@ export function App() {
         {/* Sticky Mobile Header */}
         <header className="safe-pt sticky top-0 z-30 flex items-center justify-between border-b border-borderSubtle bg-canvas/90 px-4 py-3 backdrop-blur-md md:px-8">
           <div className="flex items-center gap-2.5">
-            <img src="./icon.svg" alt="FitSync" className="h-7 w-7 rounded-lg md:hidden" />
+            <img src="./icon-192.png" alt="FitSync" className="h-7 w-7 rounded-lg md:hidden" />
             <h1 className="text-base font-extrabold text-white md:text-lg">{currentTitle}</h1>
           </div>
 
