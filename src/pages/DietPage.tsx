@@ -281,12 +281,13 @@ export const DietPage: React.FC<DietPageProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-5 gap-1.5">
               {[
                 { label: '-250', delta: -250, style: 'bg-elevated text-slate-400 hover:text-white' },
-                { label: '+250 ml', delta: 250, style: 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25' },
-                { label: '+500 ml', delta: 500, style: 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30' },
-                { label: '+1000', delta: 1000, style: 'bg-cyan-400 text-canvas font-extrabold hover:opacity-90' },
+                { label: '+250', delta: 250, style: 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25' },
+                { label: '+500', delta: 500, style: 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30' },
+                { label: '+1000', delta: 1000, style: 'bg-cyan-500/30 text-cyan-200 border border-cyan-400/50 hover:bg-cyan-500/40' },
+                { label: '+1200', delta: 1200, style: 'bg-cyan-400 text-canvas font-extrabold hover:opacity-90' },
               ].map((btn) => (
                 <button
                   key={btn.label}
