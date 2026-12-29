@@ -23,7 +23,12 @@ import {
 const SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 
-let cachedToken: string | null = null;
+let cachedToken: { value: string; expiresAt: number } | null = null;
+
+/** Call before the user taps upload: mobile browsers block the login popup if it opens late. */
+export function preloadGoogleLogin(): void {
+  loadGisScript().catch(() => {});
+}
 
 function loadGisScript(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -42,14 +47,17 @@ function loadGisScript(): Promise<void> {
     script.async = true;
     script.defer = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error('無法載入 Google 登入模組'));
+    script.onerror = () => {
+      script.remove(); // let the next attempt load it again
+      reject(new Error('無法載入 Google 登入模組，請檢查網路或廣告阻擋設定'));
+    };
     document.head.appendChild(script);
   });
 }
 
 export async function requestGoogleAccessToken(clientId: string): Promise<string> {
   if (!clientId.trim()) {
-    throw new Error('請先於設定頁填入 Google OAuth Client ID');
+    throw new Error('尚未填寫 Google OAuth Client ID，目前只能讀取試算表，無法上傳。');
   }
   await loadGisScript();
   return new Promise((resolve, reject) => {
@@ -60,7 +68,12 @@ export async function requestGoogleAccessToken(clientId: string): Promise<string
             initTokenClient: (config: {
               client_id: string;
               scope: string;
-              callback: (resp: { access_token?: string; error?: string }) => void;
+              callback: (resp: {
+                access_token?: string;
+                expires_in?: number | string;
+                error?: string;
+              }) => void;
+              error_callback: (err: { type?: string }) => void;
             }) => { requestAccessToken: () => void };
           };
         };
@@ -72,11 +85,27 @@ export async function requestGoogleAccessToken(clientId: string): Promise<string
       scope: 'https://www.googleapis.com/auth/spreadsheets',
       callback: (resp) => {
         if (resp.error || !resp.access_token) {
-          reject(new Error(resp.error || 'Google 授權失敗'));
+          reject(new Error(`Google 授權失敗${resp.error ? `：${resp.error}` : ''}`));
           return;
         }
-        cachedToken = resp.access_token;
+        // Refresh a minute early so a token never expires mid-upload.
+        const lifetimeSec = Number(resp.expires_in) || 3600;
+        cachedToken = {
+          value: resp.access_token,
+          expiresAt: Date.now() + (lifetimeSec - 60) * 1000,
+        };
         resolve(resp.access_token);
+      },
+      error_callback: (err) => {
+        reject(
+          new Error(
+            err.type === 'popup_failed_to_open'
+              ? 'Google 登入視窗被瀏覽器擋住。請允許彈出式視窗，或改用 Safari / Chrome 開啟網頁版再上傳。'
+              : err.type === 'popup_closed'
+                ? 'Google 登入視窗已關閉，尚未完成登入。請再按一次。'
+                : `Google 登入失敗${err.type ? `：${err.type}` : ''}`,
+          ),
+        );
       },
     });
     client.requestAccessToken();
@@ -84,7 +113,8 @@ export async function requestGoogleAccessToken(clientId: string): Promise<string
 }
 
 export function getCachedGoogleToken(): string | null {
-  return cachedToken;
+  if (cachedToken && Date.now() >= cachedToken.expiresAt) cachedToken = null;
+  return cachedToken?.value ?? null;
 }
 
 async function sheetsFetch(url: string, token: string, init?: RequestInit) {
@@ -97,6 +127,16 @@ async function sheetsFetch(url: string, token: string, init?: RequestInit) {
     },
   });
   if (!res.ok) {
+    if (res.status === 401) {
+      cachedToken = null;
+      throw new Error('Google 登入已過期，請再按一次重新登入。');
+    }
+    if (res.status === 403) {
+      throw new Error('沒有這份試算表的編輯權限，請確認登入的 Google 帳號，且 Google Cloud 已啟用 Sheets API。');
+    }
+    if (res.status === 404) {
+      throw new Error('找不到這份試算表，請檢查試算表 ID。');
+    }
     const errText = await res.text();
     throw new Error(`Google Sheets API 錯誤 (${res.status}): ${errText}`);
   }

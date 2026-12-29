@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Cloud,
   Download,
@@ -7,15 +7,47 @@ import {
   Save,
   X,
 } from 'lucide-react';
-import { AppSettings } from '../types/fitness';
+import {
+  AppSettings,
+  BodyMetricEntry,
+  CardioEntry,
+  DietEntry,
+  PendingSyncItem,
+  StrengthSetEntry,
+  WaterEntry,
+} from '../types/fitness';
+import { preloadGoogleLogin } from '../services/googleSheets';
 import { exportAllDataAsJson } from '../services/localStore';
 import { localDateString } from '../utils/localDate';
+
+const MAX_PENDING_SHOWN = 20;
+
+function describePending(item: PendingSyncItem): string {
+  const { date } = item.payload;
+  switch (item.type) {
+    case 'water':
+      return `${date} 飲水 ${(item.payload as WaterEntry).totalMl} ml`;
+    case 'body':
+      return `${date} 體重 ${(item.payload as BodyMetricEntry).weightKg} kg`;
+    case 'diet':
+      return `${date} ${(item.payload as DietEntry).foodName}`;
+    case 'cardio': {
+      const c = item.payload as CardioEntry;
+      return `${date} ${c.activityType} ${c.durationMin} 分鐘`;
+    }
+    case 'strength': {
+      const s = item.payload as StrengthSetEntry;
+      return `${date} ${s.exerciseName} 第 ${s.setNumber} 組`;
+    }
+  }
+}
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   settings: AppSettings;
-  pendingCount: number;
+  pendingItems: PendingSyncItem[];
+  onDiscardPending: (id: string) => void;
   onSaveSettings: (next: AppSettings) => void;
   onSyncPull: () => Promise<void>;
   onSyncPushPending: () => Promise<void>;
@@ -26,7 +58,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
   settings,
-  pendingCount,
+  pendingItems,
+  onDiscardPending,
   onSaveSettings,
   onSyncPull,
   onSyncPushPending,
@@ -34,9 +67,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const pendingCount = pendingItems.length;
+  const canUpload = draft.googleClientId.trim() !== '';
   const [message, setMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (isOpen && canUpload) preloadGoogleLogin();
+  }, [isOpen, canUpload]);
+
   if (!isOpen) return null;
+
+  const handleDiscard = (item: PendingSyncItem) => {
+    const ok = window.confirm(
+      `不上傳「${describePending(item)}」？\n\n這筆不會寫入試算表，下次更新資料後也會從這台裝置消失。`,
+    );
+    if (ok) onDiscardPending(item.id);
+  };
 
   // The draft can be older than the last sync, so keep the live sync state.
   const saveDraft = () =>
@@ -61,13 +108,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handlePull = async () => {
     setSyncing(true);
-    setMessage(null);
+    setSyncMessage(null);
     try {
       saveDraft();
       await onSyncPull();
-      setMessage('已從 Google Sheets 成功同步最新資料！');
+      setSyncMessage({ ok: true, text: '已從 Google Sheets 成功同步最新資料！' });
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : '同步失敗');
+      setSyncMessage({ ok: false, text: err instanceof Error ? err.message : '同步失敗' });
     } finally {
       setSyncing(false);
     }
@@ -75,13 +122,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handlePush = async () => {
     setSyncing(true);
-    setMessage(null);
+    setSyncMessage(null);
     try {
       saveDraft();
       await onSyncPushPending();
-      setMessage('待同步資料已成功寫入 Google Sheets！');
+      setSyncMessage({ ok: true, text: '待同步資料已成功寫入 Google Sheets！' });
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : '寫入失敗');
+      setSyncMessage({ ok: false, text: err instanceof Error ? err.message : '寫入失敗' });
     } finally {
       setSyncing(false);
     }
@@ -162,6 +209,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 上傳待同步 ({pendingCount})
               </button>
             </div>
+            {syncMessage && (
+              <div
+                role="status"
+                className={`rounded-xl px-3 py-2 text-xs font-medium ${
+                  syncMessage.ok ? 'bg-fat/15 text-fat' : 'bg-alert/15 text-alert'
+                }`}
+              >
+                {syncMessage.text}
+              </div>
+            )}
+            {pendingCount > 0 && (
+              <div className="space-y-2 rounded-xl border border-borderSubtle p-3">
+                <p className="text-xs font-semibold text-slate-200">待同步的紀錄</p>
+                {!canUpload && (
+                  <p className="text-[11px] text-amber-300">
+                    還沒填 Client ID，所以無法上傳。填好後再按上傳；若試算表已有相同紀錄，按「拉取最新試算表」就會自動消除。
+                  </p>
+                )}
+                {pendingItems.slice(0, MAX_PENDING_SHOWN).map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-xs text-slate-300">
+                      {describePending(item)}
+                    </span>
+                    <button
+                      onClick={() => handleDiscard(item)}
+                      disabled={syncing}
+                      className="shrink-0 rounded-lg bg-elevated px-2.5 py-1.5 text-[11px] text-slate-300 hover:text-alert disabled:opacity-40"
+                    >
+                      不上傳
+                    </button>
+                  </div>
+                ))}
+                {pendingCount > MAX_PENDING_SHOWN && (
+                  <p className="text-[11px] text-slate-500">
+                    另有 {pendingCount - MAX_PENDING_SHOWN} 筆
+                  </p>
+                )}
+              </div>
+            )}
             {settings.lastSyncedAt && (
               <p className="text-[11px] text-slate-500">
                 上次同步：{new Date(settings.lastSyncedAt).toLocaleString('zh-TW')}

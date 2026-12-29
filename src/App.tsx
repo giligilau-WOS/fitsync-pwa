@@ -148,6 +148,9 @@ export function App() {
       } else {
         pulled = await pullAllFromPublicCsv(sid);
       }
+      // Already in the sheet (typed there directly, or an upload whose reply was lost).
+      const alreadyThere = loadPendingSync().filter((x) => isAlreadyInSheet(x, pulled));
+      setPendingSync(removePendingSync(alreadyThere.map((x) => x.id)));
       // Include items uploaded or added while the pull was in flight; later entries win.
       const pending = [...pendingBefore, ...loadPendingSync()];
       const merged = mergePendingIntoPulled(pulled, pending);
@@ -217,6 +220,8 @@ export function App() {
     }
     handleSaveSettings({ ...loadSettings(), lastSyncedAt: new Date().toISOString() });
   };
+
+  const handleDiscardPending = (id: string) => setPendingSync(removePendingSync([id]));
 
   const handleAddBodyMetric = (entry: BodyMetricEntry) => {
     setBodyMetrics((prev) =>
@@ -479,7 +484,8 @@ export function App() {
         isOpen={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         settings={settings}
-        pendingCount={pendingSync.length}
+        pendingItems={pendingSync}
+        onDiscardPending={handleDiscardPending}
         onSaveSettings={handleSaveSettings}
         onSyncPull={handleSyncPull}
         onSyncPushPending={handleSyncPushPending}
