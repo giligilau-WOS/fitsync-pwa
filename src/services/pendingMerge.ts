@@ -3,6 +3,8 @@ import {
   CardioEntry,
   DietEntry,
   PendingSyncItem,
+  RecordEntry,
+  RecordType,
   StrengthSetEntry,
   WaterEntry,
   WaterTap,
@@ -22,9 +24,49 @@ export function bodyKey(b: { date: string; time: string }): string {
   return `${b.date}_${m ? `${m[1].padStart(2, '0')}:${m[2]}` : b.time}`;
 }
 
-function overlay<T>(pulled: T[], pending: T[], key: (entry: T) => string): T[] {
-  const byKey = new Map(pending.map((entry) => [key(entry), entry]));
-  return [...pulled.filter((entry) => !byKey.has(key(entry))), ...byKey.values()];
+/** Identifies a record in the sheet. Weigh-ins have no id column, so date + time is used. */
+export function entryKey(type: RecordType, entry: RecordEntry): string {
+  return type === 'body' ? bodyKey(entry as BodyMetricEntry) : entry.id;
+}
+
+/** Fill readings the newer weigh-in lacks (0) from the older one taken at the same time. */
+export function mergeBody(older: BodyMetricEntry, newer: BodyMetricEntry): BodyMetricEntry {
+  const measured = Object.entries(newer).filter(([, value]) => value !== 0);
+  return { ...older, ...Object.fromEntries(measured) };
+}
+
+function sameRecord(a: RecordEntry, b: RecordEntry): boolean {
+  const norm = (v: unknown) => (Array.isArray(v) ? v.join(',') : v || '');
+  const left = a as unknown as Record<string, unknown>;
+  const right = b as unknown as Record<string, unknown>;
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])]
+    .filter((key) => key !== 'id')
+    .every((key) => norm(left[key]) === norm(right[key]));
+}
+
+/** Apply queued additions, edits and deletes of one type to the sheet's records. */
+function overlay<T extends RecordEntry>(
+  type: RecordType,
+  pulled: T[],
+  pending: PendingSyncItem[],
+): T[] {
+  // Keep a list: sheets filled in by hand may repeat an id, and both rows should stay visible.
+  let result = [...pulled];
+  for (const item of pending.filter((p) => p.type === type)) {
+    const { before, op } = item;
+    if (before) result = result.filter((x) => entryKey(type, x) !== entryKey(type, before));
+    if (op === 'delete') continue;
+    const entry = item.payload as T;
+    const isSame = (x: T) => entryKey(type, x) === entryKey(type, entry);
+    const existing = result.find(isSame);
+    result = result.filter((x) => !isSame(x));
+    result.push(
+      type === 'body' && !op && existing
+        ? (mergeBody(existing as BodyMetricEntry, entry as BodyMetricEntry) as T)
+        : entry,
+    );
+  }
+  return result;
 }
 
 /**
@@ -83,19 +125,14 @@ export function mergePendingIntoPulled(pulled: SheetData, queued: PendingSyncIte
   const pending = [...new Map(queued.map((p) => [p.id, p])).values()].filter(
     (p) => !isAlreadyInSheet(p, pulled),
   );
-  const of = <T,>(type: PendingSyncItem['type']) =>
-    pending.filter((p) => p.type === type).map((p) => p.payload as unknown as T);
-  const byId = (entry: { id: string }) => entry.id;
 
   return {
-    bodyMetrics: overlay(pulled.bodyMetrics, of<BodyMetricEntry>('body'), bodyKey).sort((a, b) =>
+    bodyMetrics: overlay('body', pulled.bodyMetrics, pending).sort((a, b) =>
       a.date.localeCompare(b.date),
     ),
-    cardio: overlay(pulled.cardio, of<CardioEntry>('cardio'), byId).sort((a, b) =>
-      b.date.localeCompare(a.date),
-    ),
-    strength: overlay(pulled.strength, of<StrengthSetEntry>('strength'), byId),
-    diet: overlay(pulled.diet, of<DietEntry>('diet'), byId).sort(
+    cardio: overlay('cardio', pulled.cardio, pending).sort((a, b) => b.date.localeCompare(a.date)),
+    strength: overlay('strength', pulled.strength, pending),
+    diet: overlay('diet', pulled.diet, pending).sort(
       (a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time),
     ),
     water: mergeWater(
@@ -105,28 +142,37 @@ export function mergePendingIntoPulled(pulled: SheetData, queued: PendingSyncIte
   };
 }
 
-/** True when the sheet already holds this record, e.g. an earlier upload whose reply was lost. */
+/** True when the sheet already reflects this item, e.g. an earlier upload whose reply was lost. */
 export function isAlreadyInSheet(item: PendingSyncItem, sheet: SheetData): boolean {
-  const { payload } = item;
-  switch (item.type) {
-    case 'body': {
-      const b = payload as BodyMetricEntry;
-      return sheet.bodyMetrics.some(
-        (x) =>
-          bodyKey(x) === bodyKey(b) && x.weightKg === b.weightKg && x.bodyFatPct === b.bodyFatPct,
-      );
-    }
-    case 'water': {
-      const day = sheet.water.find((x) => x.date === payload.date);
-      return isWaterTap(payload)
-        ? Boolean(day?.taps?.some((t) => t.id === payload.id))
-        : day?.totalMl === (payload as WaterEntry).totalMl;
-    }
-    case 'cardio':
-      return sheet.cardio.some((x) => x.id === payload.id);
-    case 'strength':
-      return sheet.strength.some((x) => x.id === payload.id);
-    case 'diet':
-      return sheet.diet.some((x) => x.id === payload.id);
+  const { type, payload, op, before } = item;
+  if (type === 'water') {
+    const day = sheet.water.find((x) => x.date === payload.date);
+    return isWaterTap(payload)
+      ? Boolean(day?.taps?.some((t) => t.id === payload.id))
+      : day?.totalMl === (payload as WaterEntry).totalMl;
   }
+
+  const entry = payload as RecordEntry;
+  const records: Record<RecordType, RecordEntry[]> = {
+    body: sheet.bodyMetrics,
+    cardio: sheet.cardio,
+    strength: sheet.strength,
+    diet: sheet.diet,
+  };
+  const find = (e: RecordEntry) =>
+    records[type].filter((x) => entryKey(type, x) === entryKey(type, e));
+
+  if (op === 'delete') return find(before ?? entry).length === 0;
+  if (op === 'update') {
+    const moved = before && entryKey(type, before) !== entryKey(type, entry);
+    if (moved && find(before).length > 0) return false;
+    return find(entry).some((x) => sameRecord(x, entry));
+  }
+  if (type === 'body') {
+    const b = entry as BodyMetricEntry;
+    return (find(b) as BodyMetricEntry[]).some(
+      (x) => x.weightKg === b.weightKg && x.bodyFatPct === b.bodyFatPct,
+    );
+  }
+  return find(entry).length > 0;
 }

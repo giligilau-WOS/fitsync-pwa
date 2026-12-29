@@ -2,12 +2,21 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const builtAt = new Date().toLocaleString('sv-SE', {
+  timeZone: 'Asia/Taipei',
+  dateStyle: 'short',
+  timeStyle: 'short',
+});
+const commit = process.env.GITHUB_SHA?.slice(0, 7) ?? 'dev';
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(`${builtAt} (${commit})`) },
   base: './',
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: false, // registered in UpdateBanner
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'FitSync 減重與肌力追蹤',
@@ -29,6 +38,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
       },
     }),

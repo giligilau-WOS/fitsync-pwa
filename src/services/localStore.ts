@@ -6,12 +6,15 @@ import {
   DietEntry,
   ExerciseDefinition,
   PendingSyncItem,
+  RecordEntry,
+  RecordType,
   StrengthSetEntry,
   WaterEntry,
   WorkoutScene,
   WorkoutTemplate,
   parseOkokRow,
 } from '../types/fitness';
+import { entryKey } from './pendingMerge';
 import { DEFAULT_TEMPLATES, PRESET_EXERCISES } from '../data/exercises';
 
 const KEYS = {
@@ -25,6 +28,7 @@ const KEYS = {
   settings: 'fitsync_settings_v1',
   pending: 'fitsync_pending_sync_v1',
   workoutDraft: 'fitsync_workout_draft_v1',
+  restEndsAt: 'fitsync_rest_ends_at_v1',
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -159,7 +163,10 @@ export function enqueuePendingSync(
   return next;
 }
 
-export function enqueuePendingSyncMany(type: 'body', payloads: BodyMetricEntry[]): PendingSyncItem[] {
+export function enqueuePendingSyncMany(
+  type: PendingSyncItem['type'],
+  payloads: PendingSyncItem['payload'][],
+): PendingSyncItem[] {
   const now = Date.now();
   const next: PendingSyncItem[] = [
     ...loadPendingSync(),
@@ -172,6 +179,44 @@ export function enqueuePendingSyncMany(type: 'body', payloads: BodyMetricEntry[]
   ];
   savePendingSync(next);
   return next;
+}
+
+/** Queue an edit, or a delete when `after` is null, folding it into any change still queued. */
+export function enqueueRecordChange(
+  type: RecordType,
+  before: RecordEntry,
+  after: RecordEntry | null,
+): PendingSyncItem[] {
+  const isSame = (item: PendingSyncItem) =>
+    item.type === type &&
+    item.op !== 'delete' &&
+    entryKey(type, item.payload as RecordEntry) === entryKey(type, before);
+  const current = loadPendingSync();
+  const queued = current.find(isSame);
+  const next = current.filter((item) => item !== queued);
+  const isNewRecord = queued !== undefined && !queued.op;
+  const inSheet = queued?.before ?? before;
+
+  if (after || !isNewRecord) {
+    next.push({
+      id: `${type}_${before.id}_${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
+      type,
+      payload: after ?? inSheet,
+      createdAt: new Date().toISOString(),
+      ...(isNewRecord ? {} : { op: after ? 'update' : 'delete', before: inSheet }),
+    });
+  }
+  savePendingSync(next);
+  return next;
+}
+
+/** When the current rest between sets ends (epoch ms); kept outside the page so it survives tabs. */
+export function loadRestEndsAt(): number {
+  return readJson<number>(KEYS.restEndsAt, 0);
+}
+
+export function saveRestEndsAt(endsAt: number): void {
+  writeJson(KEYS.restEndsAt, endsAt);
 }
 
 export function removePendingSync(ids: string[]): PendingSyncItem[] {
@@ -251,4 +296,5 @@ export function resetToDemoData(): void {
   localStorage.removeItem(KEYS.water);
   localStorage.removeItem(KEYS.pending);
   localStorage.removeItem(KEYS.workoutDraft);
+  localStorage.removeItem(KEYS.restEndsAt);
 }

@@ -147,8 +147,8 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
     [dietEntries, bodyMetrics, cardioEntries],
   );
   const eatingWindow = useMemo(
-    () => computeEatingWindowAnalysis(dietEntries, bodyMetrics),
-    [dietEntries, bodyMetrics],
+    () => computeEatingWindowAnalysis(dietEntries, bodyMetrics, today),
+    [dietEntries, bodyMetrics, today],
   );
   const fueling = useMemo(
     () => computeFuelingVsPerformance(dietEntries, cardioEntries, strengthSets, bodyMetrics),
@@ -624,7 +624,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
 
             {!eatingWindow.hasData ? (
               <div className="rounded-xl border border-dashed border-borderSubtle py-6 text-center text-xs text-slate-500">
-                尚無飲食紀錄，新增至 `Diet_Log` 後自動統計斷食視窗與隔日體重影響。
+                還沒有可分析的日子。一天記錄兩餐以上，隔天就會開始統計（不含今天）。
               </div>
             ) : (
               <>

@@ -12,9 +12,12 @@ import {
 import {
   BodyMetricEntry,
   CardioEntry,
+  DietEntry,
+  WaterEntry,
   StrengthSetEntry,
   calculateEffectiveSets,
   latestMeasured,
+  waterGoalMl,
 } from '../types/fitness';
 import { useToday } from '../utils/localDate';
 
@@ -22,6 +25,10 @@ interface DashboardPageProps {
   bodyMetrics: BodyMetricEntry[];
   cardioEntries: CardioEntry[];
   strengthSets: StrengthSetEntry[];
+  dietEntries: DietEntry[];
+  waterEntries: WaterEntry[];
+  dailyCalorieGoal: number;
+  dailyProteinGoalG: number;
   targetWeightKg: number;
   lastSyncedAt?: string;
   isSyncing?: boolean;
@@ -33,6 +40,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   bodyMetrics,
   cardioEntries,
   strengthSets,
+  dietEntries,
+  waterEntries,
+  dailyCalorieGoal,
+  dailyProteinGoalG,
   targetWeightKg,
   lastSyncedAt,
   isSyncing = false,
@@ -64,7 +75,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const compositionIsOlder = Boolean(latest && fatEntry && fatEntry.date !== latest.date);
 
   // Last 7 days including today
-  const refDateMs = new Date(useToday()).getTime();
+  const today = useToday();
+  const refDateMs = new Date(today).getTime();
   const recentCardio = cardioEntries.filter((c) => {
     const d = (refDateMs - new Date(c.date).getTime()) / (1000 * 60 * 60 * 24);
     return d >= 0 && d <= 6;
@@ -77,6 +89,34 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const weeklyWorkoutSessions = new Set(recentStrength.map((s) => s.sessionId)).size + recentCardio.length;
   const weeklyEffectiveSets = useMemo(() => calculateEffectiveSets(recentStrength), [recentStrength]);
   const totalWeeklySets = Object.values(weeklyEffectiveSets).reduce((a, b) => a + b, 0);
+
+  const todayMeals = dietEntries.filter((d) => d.date === today);
+  const todayStats = [
+    {
+      label: '熱量',
+      unit: 'kcal',
+      value: todayMeals.reduce((sum, d) => sum + d.caloriesKcal, 0),
+      goal: dailyCalorieGoal,
+      isLimit: true, // going over is bad; for the others it is the point
+      color: 'bg-fat',
+    },
+    {
+      label: '蛋白質',
+      unit: 'g',
+      value: todayMeals.reduce((sum, d) => sum + d.proteinG, 0),
+      goal: dailyProteinGoalG,
+      isLimit: false,
+      color: 'bg-strength',
+    },
+    {
+      label: '飲水',
+      unit: 'ml',
+      value: waterEntries.find((w) => w.date === today)?.totalMl ?? 0,
+      goal: waterGoalMl(latest?.weightKg ?? 0),
+      isLimit: false,
+      color: 'bg-cyan-400',
+    },
+  ];
 
   const remainToGoal = latest ? Number((latest.weightKg - targetWeightKg).toFixed(1)) : 0;
 
@@ -218,6 +258,42 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </p>
         )}
       </div>
+
+      {/* Today's intake */}
+      <button
+        onClick={() => onNavigate('diet')}
+        className="w-full rounded-2xl border border-borderSubtle bg-surface p-4 text-left"
+      >
+        <span className="flex items-center justify-between text-sm font-bold text-white">
+          今天的飲食與飲水
+          <span className="text-xs font-medium text-strength">查看 →</span>
+        </span>
+        <span className="mt-3 grid grid-cols-3 gap-4">
+          {todayStats.map((s) => {
+            const over = s.isLimit && s.goal > 0 && s.value > s.goal;
+            const pct = s.goal > 0 ? Math.min(100, (s.value / s.goal) * 100) : 0;
+            return (
+              <span key={s.label} className="block min-w-0">
+                <span className="block text-xs text-slate-400">{s.label}</span>
+                <span
+                  className={`mt-0.5 block text-lg font-bold ${over ? 'text-alert' : 'text-white'}`}
+                >
+                  {Math.round(s.value).toLocaleString()}
+                </span>
+                <span className="block text-[11px] text-slate-400">
+                  / {s.goal.toLocaleString()} {s.unit}
+                </span>
+                <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-canvas">
+                  <span
+                    className={`block h-full rounded-full ${over ? 'bg-alert' : s.color}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </span>
+              </span>
+            );
+          })}
+        </span>
+      </button>
 
       {/* Quick Actions */}
       <div className="grid grid-cols-3 gap-3">

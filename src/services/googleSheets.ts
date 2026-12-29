@@ -10,6 +10,9 @@ import {
   EquipmentType,
   MealType,
   MuscleGroup,
+  PendingSyncItem,
+  RecordEntry,
+  RecordType,
   STRENGTH_HEADERS,
   StrengthSetEntry,
   WATER_HEADERS,
@@ -22,6 +25,7 @@ import {
   parseNumber,
   parseOkokRow,
 } from '../types/fitness';
+import { SheetData, bodyKey } from './pendingMerge';
 
 const SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
@@ -239,35 +243,10 @@ export function parseDietRows(rows: string[][]): DietEntry[] {
     });
 }
 
-export async function pullAllFromGoogleSheets(
-  spreadsheetId: string,
-  token: string,
-): Promise<{
-  bodyMetrics: BodyMetricEntry[];
-  cardio: CardioEntry[];
-  strength: StrengthSetEntry[];
-  diet: DietEntry[];
-  water: WaterEntry[];
-}> {
-  await ensureWorkoutTabsExist(spreadsheetId, token);
-
-  const [bodyRes, cardioRes, strengthRes, dietRes, waterRes] = await Promise.all([
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Sheet1!A4:S`, token),
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Cardio_Log!A2:N`, token),
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Strength_Log!A2:R`, token),
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Diet_Log!A2:P`, token),
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A2:G`, token),
-  ]);
-
-  const bodyMetrics: BodyMetricEntry[] = [];
-  for (const row of bodyRes.values || []) {
-    const parsed = parseOkokRow(row);
-    if (parsed) bodyMetrics.push(parsed);
-  }
-
-  const cardio: CardioEntry[] = (cardioRes.values || [])
-    .filter((r: string[]) => r.length >= 5 && r[0] && r[0] !== 'id')
-    .map((r: string[]) => ({
+function parseCardioRows(rows: string[][]): CardioEntry[] {
+  return rows
+    .filter((r) => r.length >= 5 && r[0] && r[0] !== 'id')
+    .map((r) => ({
       id: r[0] || `c_${r[1]}_${r[2]}`,
       date: normalizeDate(r[1] || ''),
       time: normalizeTime(r[2] || '') || '00:00',
@@ -283,10 +262,12 @@ export async function pullAllFromGoogleSheets(
       source: (r[12] as 'gemini_ocr' | 'manual') || 'manual',
       notes: r[13] || undefined,
     }));
+}
 
-  const strength: StrengthSetEntry[] = (strengthRes.values || [])
-    .filter((r: string[]) => r.length >= 13 && r[0] && r[0] !== 'id')
-    .map((r: string[]) => ({
+function parseStrengthRows(rows: string[][]): StrengthSetEntry[] {
+  return rows
+    .filter((r) => r.length >= 13 && r[0] && r[0] !== 'id')
+    .map((r) => ({
       id: r[0],
       sessionId: r[1],
       date: normalizeDate(r[2] || ''),
@@ -306,7 +287,30 @@ export async function pullAllFromGoogleSheets(
       rpe: r[16] ? parseNumber(r[16]) : undefined,
       notes: r[17] || undefined,
     }));
+}
 
+export async function pullAllFromGoogleSheets(
+  spreadsheetId: string,
+  token: string,
+): Promise<SheetData> {
+  await ensureWorkoutTabsExist(spreadsheetId, token);
+
+  const [bodyRes, cardioRes, strengthRes, dietRes, waterRes] = await Promise.all([
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Sheet1!A4:S`, token),
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Cardio_Log!A2:N`, token),
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Strength_Log!A2:R`, token),
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Diet_Log!A2:P`, token),
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A2:G`, token),
+  ]);
+
+  const bodyMetrics: BodyMetricEntry[] = [];
+  for (const row of bodyRes.values || []) {
+    const parsed = parseOkokRow(row);
+    if (parsed) bodyMetrics.push(parsed);
+  }
+
+  const cardio = parseCardioRows(cardioRes.values || []);
+  const strength = parseStrengthRows(strengthRes.values || []);
   const diet = parseDietRows(dietRes.values || []);
   const water = parseWaterRows(waterRes.values || []);
 
@@ -365,13 +369,19 @@ function parseCsvRows(csvText: string): string[][] {
   return rows;
 }
 
-async function fetchSheetCsv(spreadsheetId: string, sheetName: string): Promise<string[][]> {
+class SheetTabError extends Error {}
+
+async function fetchSheetCsv(
+  spreadsheetId: string,
+  sheetName: string,
+  query = '',
+): Promise<string[][]> {
   const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(
     spreadsheetId.trim(),
-  )}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}`;
+  )}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheetName)}${query}`;
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) {
-    throw new Error(`無法讀取「${sheetName}」(${res.status})，請確認試算表權限或設定 OAuth Client ID。`);
+    throw new SheetTabError(`無法讀取「${sheetName}」(${res.status})，請確認試算表權限或設定 OAuth Client ID。`);
   }
   const text = await res.text();
   if (text.trim().startsWith('<!DOCTYPE') || text.trim().startsWith('<html')) {
@@ -381,22 +391,36 @@ async function fetchSheetCsv(spreadsheetId: string, sheetName: string): Promise<
 }
 
 /**
+ * Rows of a log tab without its header, or null when the tab is missing. Google may answer a
+ * request for a missing tab with the first tab instead, so the header has to match.
+ */
+async function fetchLogTab(
+  spreadsheetId: string,
+  sheetName: string,
+  headers: readonly string[],
+): Promise<string[][] | null> {
+  let rows: string[][];
+  try {
+    rows = await fetchSheetCsv(spreadsheetId, sheetName, '&headers=1');
+  } catch (err) {
+    if (err instanceof SheetTabError) return null;
+    throw err;
+  }
+  const matches = headers.slice(0, 2).every((h, i) => rows[0]?.[i]?.trim().toLowerCase() === h);
+  return matches ? rows.slice(1) : null;
+}
+
+/**
  * Read-only fallback sync using Google Sheets gviz CSV endpoint.
  * Works without OAuth Client ID if the sheet is shared as "Anyone with the link can view".
  */
-export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<{
-  bodyMetrics: BodyMetricEntry[];
-  cardio: CardioEntry[];
-  strength: StrengthSetEntry[];
-  diet: DietEntry[];
-  water: WaterEntry[];
-}> {
+export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<SheetData & { missingTabs: string[] }> {
   const [bodyRows, cardioRows, strengthRows, dietRows, waterRows] = await Promise.all([
     fetchSheetCsv(spreadsheetId, 'Sheet1'),
-    fetchSheetCsv(spreadsheetId, 'Cardio_Log'),
-    fetchSheetCsv(spreadsheetId, 'Strength_Log'),
-    fetchSheetCsv(spreadsheetId, 'Diet_Log').catch(() => [] as string[][]),
-    fetchSheetCsv(spreadsheetId, 'Water_Log').catch(() => [] as string[][]),
+    fetchLogTab(spreadsheetId, 'Cardio_Log', CARDIO_HEADERS),
+    fetchLogTab(spreadsheetId, 'Strength_Log', STRENGTH_HEADERS),
+    fetchLogTab(spreadsheetId, 'Diet_Log', DIET_HEADERS),
+    fetchLogTab(spreadsheetId, 'Water_Log', WATER_HEADERS),
   ]);
 
   const bodyMetrics: BodyMetricEntry[] = [];
@@ -405,83 +429,29 @@ export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<{
     if (parsed) bodyMetrics.push(parsed);
   }
 
-  const cardio: CardioEntry[] = cardioRows
-    .slice(1)
-    .filter((r) => r.length >= 5 && r[0] && r[0] !== 'id')
-    .map((r) => ({
-      id: r[0] || `c_${r[1]}_${r[2]}`,
-      date: normalizeDate(r[1] || ''),
-      time: normalizeTime(r[2] || '') || '00:00',
-      activityType: (r[3] as CardioActivityType) || '其他',
-      durationMin: parseNumber(r[4]),
-      activeKcal: parseNumber(r[5]),
-      totalKcal: r[6] ? parseNumber(r[6]) : undefined,
-      avgHr: r[7] ? parseNumber(r[7]) : undefined,
-      maxHr: r[8] ? parseNumber(r[8]) : undefined,
-      distanceKm: r[9] ? parseNumber(r[9]) : undefined,
-      avgPace: r[10] || undefined,
-      rpe: r[11] ? parseNumber(r[11]) : undefined,
-      source: (r[12] as 'gemini_ocr' | 'manual') || 'manual',
-      notes: r[13] || undefined,
-    }));
-
-  const strength: StrengthSetEntry[] = strengthRows
-    .slice(1)
-    .filter((r) => r.length >= 13 && r[0] && r[0] !== 'id')
-    .map((r) => ({
-      id: r[0],
-      sessionId: r[1],
-      date: normalizeDate(r[2] || ''),
-      scene: (r[3] as WorkoutScene) || '健身房',
-      equipmentType: (r[4] as EquipmentType) || '機械式',
-      exerciseId: r[5],
-      exerciseName: r[6],
-      primaryMuscle: (r[7] as MuscleGroup) || '胸',
-      secondaryMuscles: r[8] ? (r[8].split(',').filter(Boolean) as MuscleGroup[]) : [],
-      setNumber: parseNumber(r[9]),
-      weightKg: parseNumber(r[10]),
-      bandLevel: (r[11] as BandLevel) || undefined,
-      reps: parseNumber(r[12]),
-      isTimeBased: r[13] === 'true' || r[13] === 'TRUE',
-      estimated1Rm: parseNumber(r[14]),
-      volumeKg: parseNumber(r[15]),
-      rpe: r[16] ? parseNumber(r[16]) : undefined,
-      notes: r[17] || undefined,
-    }));
-
-  const diet = parseDietRows(dietRows.slice(1));
-  const water = parseWaterRows(waterRows.slice(1));
+  const missingTabs = Object.entries({
+    Cardio_Log: cardioRows,
+    Strength_Log: strengthRows,
+    Diet_Log: dietRows,
+    Water_Log: waterRows,
+  })
+    .filter(([, rows]) => rows === null)
+    .map(([name]) => name);
 
   return {
     bodyMetrics: bodyMetrics.sort((a, b) => a.date.localeCompare(b.date)),
-    cardio: cardio.sort((a, b) => b.date.localeCompare(a.date)),
-    strength,
-    diet,
-    water,
+    cardio: parseCardioRows(cardioRows ?? []).sort((a, b) => b.date.localeCompare(a.date)),
+    strength: parseStrengthRows(strengthRows ?? []),
+    diet: parseDietRows(dietRows ?? []),
+    water: parseWaterRows(waterRows ?? []),
+    missingTabs,
   };
 }
 
-export async function appendBodyMetricRows(
-  spreadsheetId: string,
-  token: string,
-  entries: BodyMetricEntry[],
-): Promise<void> {
-  await sheetsFetch(
-    `${SHEETS_BASE}/${spreadsheetId}/values/Sheet1!A:S:append?valueInputOption=USER_ENTERED`,
-    token,
-    {
-      method: 'POST',
-      body: JSON.stringify({ values: entries.map(bodyMetricToOkokRow) }),
-    },
-  );
-}
+type Cell = string | number | null;
 
-export async function appendCardioRow(
-  spreadsheetId: string,
-  token: string,
-  entry: CardioEntry,
-): Promise<void> {
-  const row = [
+function cardioRow(entry: CardioEntry): Cell[] {
+  return [
     entry.id,
     entry.date,
     entry.time,
@@ -497,22 +467,10 @@ export async function appendCardioRow(
     entry.source,
     entry.notes ?? '',
   ];
-  await sheetsFetch(
-    `${SHEETS_BASE}/${spreadsheetId}/values/Cardio_Log!A:N:append?valueInputOption=USER_ENTERED`,
-    token,
-    {
-      method: 'POST',
-      body: JSON.stringify({ values: [row] }),
-    },
-  );
 }
 
-export async function appendDietRow(
-  spreadsheetId: string,
-  token: string,
-  entry: DietEntry,
-): Promise<void> {
-  const row = [
+function dietRow(entry: DietEntry): Cell[] {
+  return [
     entry.id,
     entry.date,
     entry.time,
@@ -530,14 +488,147 @@ export async function appendDietRow(
     entry.source,
     entry.notes ?? '',
   ];
-  await sheetsFetch(
-    `${SHEETS_BASE}/${spreadsheetId}/values/Diet_Log!A:P:append?valueInputOption=USER_ENTERED`,
-    token,
-    {
+}
+
+function strengthRow(e: StrengthSetEntry): Cell[] {
+  return [
+    e.id,
+    e.sessionId,
+    e.date,
+    e.scene,
+    e.equipmentType,
+    e.exerciseId,
+    e.exerciseName,
+    e.primaryMuscle,
+    e.secondaryMuscles.join(','),
+    e.setNumber,
+    e.weightKg,
+    e.bandLevel ?? '',
+    e.reps,
+    e.isTimeBased ? 'true' : 'false',
+    e.estimated1Rm,
+    e.volumeKg,
+    e.rpe ?? '',
+    e.notes ?? '',
+  ];
+}
+
+const RECORD_TABS: Record<RecordType, string> = {
+  body: 'Sheet1',
+  cardio: 'Cardio_Log',
+  strength: 'Strength_Log',
+  diet: 'Diet_Log',
+};
+
+function recordRow(type: RecordType, entry: RecordEntry): Cell[] {
+  switch (type) {
+    case 'body':
+      return bodyMetricToOkokRow(entry as BodyMetricEntry);
+    case 'cardio':
+      return cardioRow(entry as CardioEntry);
+    case 'strength':
+      return strengthRow(entry as StrengthSetEntry);
+    case 'diet':
+      return dietRow(entry as DietEntry);
+  }
+}
+
+/** Index of the row holding `entry`, or -1. Prefers an exact match when a key is repeated. */
+function findRecordRow(type: RecordType, rows: string[][], entry: RecordEntry): number {
+  if (type !== 'body') {
+    const dateCol = type === 'strength' ? 2 : 1;
+    const exact = rows.findIndex(
+      (r) => r[0] === entry.id && normalizeDate(r[dateCol] || '') === entry.date,
+    );
+    return exact >= 0 ? exact : rows.findIndex((r) => r[0] === entry.id);
+  }
+  const target = entry as BodyMetricEntry;
+  const parsed = rows.map((r) => parseOkokRow(r));
+  const sameKey = (x: BodyMetricEntry | null) => x !== null && bodyKey(x) === bodyKey(target);
+  const exact = parsed.findIndex((x) => sameKey(x) && x?.weightKg === target.weightKg);
+  return exact >= 0 ? exact : parsed.findIndex(sameKey);
+}
+
+/**
+ * Write queued additions, edits and deletes of one record type. Rows are looked up right before
+ * writing, and records already present are updated in place, so repeating a call is harmless.
+ */
+export async function applyRecordChanges(
+  spreadsheetId: string,
+  token: string,
+  type: RecordType,
+  items: PendingSyncItem[],
+): Promise<void> {
+  const tab = RECORD_TABS[type];
+  const res = await sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/${tab}!A1:S`, token);
+  const rows: string[][] = res.values || [];
+
+  const updates: { range: string; values: Cell[][] }[] = [];
+  const additions: Cell[][] = [];
+  const deletions = new Set<number>();
+
+  for (const { op, payload, before } of items) {
+    const entry = payload as RecordEntry;
+    let index = before ? findRecordRow(type, rows, before) : -1;
+    if (op === 'delete') {
+      if (index >= 0) deletions.add(index);
+      continue;
+    }
+    if (index < 0) index = findRecordRow(type, rows, entry);
+    const cells = recordRow(type, entry);
+    if (index < 0) {
+      additions.push(cells);
+    } else {
+      const lastCol = String.fromCharCode(64 + cells.length);
+      updates.push({
+        range: `${tab}!A${index + 1}:${lastCol}${index + 1}`,
+        // A new weigh-in at an existing time only replaces what was measured (null = keep).
+        values: [type === 'body' && !op ? cells.map((c) => (c === '' ? null : c)) : cells],
+      });
+    }
+  }
+
+  if (updates.length > 0) {
+    await sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values:batchUpdate`, token, {
       method: 'POST',
-      body: JSON.stringify({ values: [row] }),
-    },
-  );
+      body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data: updates }),
+    });
+  }
+  if (additions.length > 0) {
+    const lastCol = String.fromCharCode(64 + additions[0].length);
+    await sheetsFetch(
+      `${SHEETS_BASE}/${spreadsheetId}/values/${tab}!A:${lastCol}:append?valueInputOption=USER_ENTERED`,
+      token,
+      { method: 'POST', body: JSON.stringify({ values: additions }) },
+    );
+  }
+  if (deletions.size > 0) {
+    const meta = await sheetsFetch(
+      `${SHEETS_BASE}/${spreadsheetId}?fields=sheets.properties(title,sheetId)`,
+      token,
+    );
+    const sheet = (meta.sheets || []).find(
+      (x: { properties: { title: string } }) => x.properties.title === tab,
+    );
+    if (!sheet) throw new Error(`找不到「${tab}」分頁`);
+    // Bottom up, so earlier deletions do not shift the rows still to be deleted.
+    const requests = [...deletions]
+      .sort((a, b) => b - a)
+      .map((index) => ({
+        deleteDimension: {
+          range: {
+            sheetId: sheet.properties.sheetId,
+            dimension: 'ROWS',
+            startIndex: index,
+            endIndex: index + 1,
+          },
+        },
+      }));
+    await sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}:batchUpdate`, token, {
+      method: 'POST',
+      body: JSON.stringify({ requests }),
+    });
+  }
 }
 
 /** Each row carries the day's running total; `tap` is missing for day totals from older versions. */
@@ -568,42 +659,6 @@ export async function appendWaterRows(
           tap?.undoOf ?? '',
         ]),
       }),
-    },
-  );
-}
-
-export async function appendStrengthRows(
-  spreadsheetId: string,
-  token: string,
-  entries: StrengthSetEntry[],
-): Promise<void> {
-  if (entries.length === 0) return;
-  const rows = entries.map((e) => [
-    e.id,
-    e.sessionId,
-    e.date,
-    e.scene,
-    e.equipmentType,
-    e.exerciseId,
-    e.exerciseName,
-    e.primaryMuscle,
-    e.secondaryMuscles.join(','),
-    e.setNumber,
-    e.weightKg,
-    e.bandLevel ?? '',
-    e.reps,
-    e.isTimeBased ? 'true' : 'false',
-    e.estimated1Rm,
-    e.volumeKg,
-    e.rpe ?? '',
-    e.notes ?? '',
-  ]);
-  await sheetsFetch(
-    `${SHEETS_BASE}/${spreadsheetId}/values/Strength_Log!A:R:append?valueInputOption=USER_ENTERED`,
-    token,
-    {
-      method: 'POST',
-      body: JSON.stringify({ values: rows }),
     },
   );
 }

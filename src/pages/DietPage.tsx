@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Droplets, Plus, RefreshCw, Trash2, Utensils } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Droplets, Plus, ChevronLeft, ChevronRight, Pencil, RefreshCw, Trash2, Utensils } from 'lucide-react';
 import {
   DietConfidence,
   DietEntry,
@@ -8,9 +8,10 @@ import {
   WaterEntry,
   WaterTap,
   normalizeTime,
+  waterGoalMl,
 } from '../types/fitness';
 import { listWaterTaps } from '../services/pendingMerge';
-import { localTimeString, useDateFollowingToday } from '../utils/localDate';
+import { localDateString, localTimeString, useDateFollowingToday } from '../utils/localDate';
 
 interface DietPageProps {
   dietEntries: DietEntry[];
@@ -19,6 +20,7 @@ interface DietPageProps {
   dailyProteinGoalG: number;
   latestWeightKg: number;
   onAddDiet: (entry: DietEntry) => void;
+  onChangeDiet: (before: DietEntry, after: DietEntry | null) => void;
   onAddWater: (date: string, time: string, ml: number) => void;
   onRemoveWater: (tap: WaterTap) => void;
   onRefresh: () => void;
@@ -38,19 +40,21 @@ export const DietPage: React.FC<DietPageProps> = ({
   dailyProteinGoalG,
   latestWeightKg,
   onAddDiet,
+  onChangeDiet,
   onAddWater,
   onRemoveWater,
   onRefresh,
   isSyncing = false,
 }) => {
   const { date: selectedDate, setDate: setSelectedDate, today } = useDateFollowingToday();
-  const availableDates = useMemo(() => {
-    const set = new Set(dietEntries.map((d) => d.date));
-    set.add(today);
-    set.add(selectedDate);
-    return [...set].sort((a, b) => b.localeCompare(a));
-  }, [dietEntries, today, selectedDate]);
-
+  const shiftDate = (days: number) => {
+    const d = new Date(`${selectedDate}T00:00:00`);
+    d.setDate(d.getDate() + days);
+    setSelectedDate(localDateString(d));
+  };
+  const [editing, setEditing] = useState<DietEntry | null>(null);
+  const [mealDate, setMealDate] = useState<string | null>(null); // null = the selected day
+  const formRef = useRef<HTMLFormElement>(null);
   const [waterTime, setWaterTime] = useState(''); // '' = now
   const [showForm, setShowForm] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -97,12 +101,53 @@ export const DietPage: React.FC<DietPageProps> = ({
   const proteinPerKg = latestWeightKg > 0 ? (totals.protein / latestWeightKg).toFixed(2) : null;
   const remainKcal = Math.round(dailyCalorieGoal - totals.kcal);
 
+  const resetForm = () => {
+    setFoodName('');
+    setCalories('');
+    setProtein('');
+    setCarbs('');
+    setFat('');
+    setSodium('');
+    setFiber('');
+    setSugar('');
+    setNotes('');
+    setMealDate(null);
+    setEditing(null);
+    setShowForm(false);
+  };
+
+  const startEdit = (d: DietEntry) => {
+    const text = (n?: number) => (n === undefined ? '' : String(n));
+    setEditing(d);
+    setMealDate(d.date);
+    setMealType(d.mealType);
+    setTime(normalizeTime(d.time));
+    setFoodName(d.foodName);
+    setCalories(text(d.caloriesKcal));
+    setProtein(text(d.proteinG));
+    setCarbs(text(d.carbsG));
+    setFat(text(d.fatG));
+    setSodium(text(d.sodiumMg));
+    setFiber(text(d.fiberG));
+    setSugar(text(d.sugarG));
+    setNotes(d.notes ?? '');
+    setShowForm(true);
+  };
+
+  useEffect(() => {
+    if (editing) formRef.current?.scrollIntoView({ block: 'center' });
+  }, [editing]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!foodName.trim() || !calories) return;
+    const entryDate = mealDate || selectedDate;
     const entry: DietEntry = {
-      id: `d_${selectedDate.replace(/-/g, '')}_${time.replace(':', '')}_${Date.now().toString().slice(-3)}`,
-      date: selectedDate,
+      ...editing, // keep fields the form does not show
+      id:
+        editing?.id ??
+        `d_${entryDate.replace(/-/g, '')}_${time.replace(':', '')}_${Date.now().toString(36)}`,
+      date: entryDate,
       time,
       mealType,
       foodName: foodName.trim(),
@@ -113,22 +158,14 @@ export const DietPage: React.FC<DietPageProps> = ({
       fiberG: fiber ? Number(fiber) : undefined,
       sugarG: sugar ? Number(sugar) : undefined,
       sodiumMg: sodium ? Number(sodium) : undefined,
-      confidence: '高',
-      source: 'manual',
+      confidence: editing ? editing.confidence : '高',
+      source: editing?.source ?? 'manual',
       notes: notes.trim() || undefined,
     };
-    onAddDiet(entry);
-    setFoodName('');
-    setCalories('');
-    setProtein('');
-    setCarbs('');
-    setFat('');
-    setSodium('');
-    setFiber('');
-    setSugar('');
-    setNotes('');
-    setShowForm(false);
-    setSuccessMsg(`已新增「${entry.foodName}」(${entry.caloriesKcal} kcal)！`);
+    if (editing) onChangeDiet(editing, entry);
+    else onAddDiet(entry);
+    resetForm();
+    setSuccessMsg(`${editing ? '已修改' : '已新增'}「${entry.foodName}」(${entry.caloriesKcal} kcal)！`);
     setTimeout(() => setSuccessMsg(null), 3500);
   };
 
@@ -138,17 +175,29 @@ export const DietPage: React.FC<DietPageProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-borderSubtle bg-surface px-4 py-3">
         <div className="flex items-center gap-2">
           <Utensils className="h-4 w-4 text-cardio" />
-          <select
+          <button
+            onClick={() => shiftDate(-1)}
+            aria-label="前一天"
+            className="-ml-2 flex h-11 w-9 items-center justify-center text-slate-300"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <input
+            type="date"
+            aria-label="日期"
+            max={today}
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="rounded-lg bg-elevated px-2.5 py-1.5 text-xs font-bold text-white focus:outline-none"
+            className="h-10 rounded-lg bg-elevated px-2.5 text-sm font-bold text-white focus:outline-none"
+          />
+          <button
+            onClick={() => shiftDate(1)}
+            disabled={selectedDate >= today}
+            aria-label="後一天"
+            className="flex h-11 w-9 items-center justify-center text-slate-300 disabled:opacity-30"
           >
-            {availableDates.map((d) => (
-              <option key={d} value={d}>
-                {d} {d === today ? '（今天）' : ''}
-              </option>
-            ))}
-          </select>
+            <ChevronRight className="h-5 w-5" />
+          </button>
         </div>
 
         <div className="flex gap-2">
@@ -161,7 +210,7 @@ export const DietPage: React.FC<DietPageProps> = ({
             更新
           </button>
           <button
-            onClick={() => setShowForm((v) => !v)}
+            onClick={() => (showForm ? resetForm() : setShowForm(true))}
             className="inline-flex items-center gap-1 rounded-xl bg-cardio px-3 py-1.5 text-xs font-bold text-canvas hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -265,8 +314,8 @@ export const DietPage: React.FC<DietPageProps> = ({
           const label = `${tap.time} ${tap.deltaMl} ml`.trim();
           if (window.confirm(`刪除這筆飲水「${label}」？`)) onRemoveWater(tap);
         };
-        const waterGoalMl = latestWeightKg > 0 ? Math.round((latestWeightKg * 30) / 100) * 100 : 2500;
-        const waterPct = Math.min(100, Math.round((currentWater / waterGoalMl) * 100));
+        const goalMl = waterGoalMl(latestWeightKg);
+        const waterPct = Math.min(100, Math.round((currentWater / goalMl) * 100));
 
         return (
           <div className="rounded-2xl border border-cyan-500/30 bg-surface p-4 space-y-3">
@@ -278,7 +327,7 @@ export const DietPage: React.FC<DietPageProps> = ({
                 <div>
                   <h3 className="text-sm font-bold text-white">{selectedDate === today ? '今日飲水量' : `${selectedDate} 飲水量`}</h3>
                   <p className="text-[10px] text-slate-400">
-                    建議 {waterGoalMl.toLocaleString()} ml（運動日可再 +500–800 ml）
+                    建議 {goalMl.toLocaleString()} ml（運動日可再 +500–800 ml）
                   </p>
                 </div>
               </div>
@@ -365,8 +414,10 @@ export const DietPage: React.FC<DietPageProps> = ({
 
       {/* Compact Manual Entry Form */}
       {showForm && (
-        <form onSubmit={handleSubmit} className="rounded-2xl border border-cardio/30 bg-surface p-4 space-y-3">
-          <h3 className="text-sm font-bold text-white">手動新增一餐</h3>
+        <form
+          ref={formRef}
+          onSubmit={handleSubmit} className="rounded-2xl border border-cardio/30 bg-surface p-4 space-y-3">
+          <h3 className="text-sm font-bold text-white">{editing ? '修改這一餐' : '手動新增一餐'}</h3>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
             {MEAL_TYPES.map((m) => (
               <button
@@ -390,6 +441,16 @@ export const DietPage: React.FC<DietPageProps> = ({
                 value={foodName}
                 onChange={(e) => setFoodName(e.target.value)}
                 required
+                className="w-full rounded-xl bg-elevated px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] text-slate-400">日期</label>
+              <input
+                type="date"
+                max={today}
+                value={mealDate ?? selectedDate}
+                onChange={(e) => setMealDate(e.target.value || null)}
                 className="w-full rounded-xl bg-elevated px-3 py-2 text-xs text-white"
               />
             </div>
@@ -484,8 +545,17 @@ export const DietPage: React.FC<DietPageProps> = ({
             type="submit"
             className="w-full rounded-xl bg-cardio py-2.5 text-xs font-bold text-canvas hover:opacity-90"
           >
-            儲存此餐紀錄
+            {editing ? '儲存修改' : '儲存此餐紀錄'}
           </button>
+          {editing && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="w-full py-2 text-xs font-semibold text-slate-400"
+            >
+              取消
+            </button>
+          )}
         </form>
       )}
 
@@ -538,6 +608,26 @@ export const DietPage: React.FC<DietPageProps> = ({
                   {item.sugarG !== undefined && <span className="text-slate-400">糖 {item.sugarG}g</span>}
                 </div>
                 {item.notes && <p className="text-[10px] text-slate-500">備註：{item.notes}</p>}
+                <div className="-mb-2 -mr-2 flex justify-end">
+                  <button
+                    onClick={() => startEdit(item)}
+                    aria-label={`修改 ${item.foodName}`}
+                    className="flex h-11 w-11 items-center justify-center text-slate-500 hover:text-slate-200"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (!window.confirm(`刪除「${item.foodName}」？`)) return;
+                      if (editing?.id === item.id) resetForm();
+                      onChangeDiet(item, null);
+                    }}
+                    aria-label={`刪除 ${item.foodName}`}
+                    className="flex h-11 w-11 items-center justify-center text-slate-500 hover:text-alert"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

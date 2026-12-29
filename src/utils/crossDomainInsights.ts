@@ -299,10 +299,12 @@ export interface EatingWindowSummary {
 
 /**
  * Analyze daily eating window from Diet_Log timestamps and compare next-day weight changes.
+ * Skips today (still in progress) and days logged at a single time, which have no window.
  */
 export function computeEatingWindowAnalysis(
   dietEntries: DietEntry[],
   bodyMetrics: BodyMetricEntry[],
+  today: string = localDateString(),
 ): EatingWindowSummary {
   const byDate = new Map<string, number[]>();
   const timeByDate = new Map<string, { min: number; max: number; minStr: string; maxStr: string }>();
@@ -326,6 +328,10 @@ export function computeEatingWindowAnalysis(
         cur.maxStr = d.time;
       }
     }
+  }
+
+  for (const [date, span] of timeByDate) {
+    if (date === today || span.min === span.max) timeByDate.delete(date);
   }
 
   if (timeByDate.size === 0) {
@@ -644,7 +650,7 @@ export function buildPlainWeeklySummary(
   const recomp = computeRecompSummary(bodyMetrics, targetWeightKg, targetBodyFatPct, heightCm);
   const tdee = computeTrueTdeeInsight(bodyMetrics, dietEntries, cardioEntries);
   const fatigue = computeTrainingFatigueAndRecovery(strengthSets, cardioEntries, today);
-  const eating = computeEatingWindowAnalysis(dietEntries, bodyMetrics);
+  const eating = computeEatingWindowAnalysis(dietEntries, bodyMetrics, today);
 
   if (recomp.hasMultiDayTrend) {
     bullets.push(

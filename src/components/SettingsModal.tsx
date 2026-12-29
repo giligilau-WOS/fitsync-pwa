@@ -5,6 +5,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -18,12 +19,17 @@ import {
 } from '../types/fitness';
 import { isWaterTap } from '../services/pendingMerge';
 import { preloadGoogleLogin } from '../services/googleSheets';
-import { exportAllDataAsJson } from '../services/localStore';
+import { exportAllDataAsJson, loadSettings } from '../services/localStore';
 import { localDateString } from '../utils/localDate';
 
 const MAX_PENDING_SHOWN = 20;
 
 function describePending(item: PendingSyncItem): string {
+  const action = item.op === 'delete' ? '刪除：' : item.op === 'update' ? '修改：' : '';
+  return action + describeRecord(item);
+}
+
+function describeRecord(item: PendingSyncItem): string {
   const { date } = item.payload;
   switch (item.type) {
     case 'water': {
@@ -57,6 +63,8 @@ interface SettingsModalProps {
   onSyncPull: () => Promise<void>;
   onSyncPushPending: () => Promise<void>;
   onResetDemo: () => void;
+  /** Returns a summary to show; throws when the file is not a backup. */
+  onImportBackup: (text: string) => string;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -69,6 +77,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSyncPull,
   onSyncPushPending,
   onResetDemo,
+  onImportBackup,
 }) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [syncing, setSyncing] = useState(false);
@@ -85,7 +94,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleDiscard = (item: PendingSyncItem) => {
     const ok = window.confirm(
-      `不上傳「${describePending(item)}」？\n\n這筆不會寫入試算表，下次更新資料後也會從這台裝置消失。`,
+      `不上傳「${describePending(item)}」？\n\n${
+        item.op
+          ? '這個變更不會寫入試算表，下次更新資料後會恢復成試算表的內容。'
+          : '這筆不會寫入試算表，下次更新資料後也會從這台裝置消失。'
+      }`,
     );
     if (ok) onDiscardPending(item.id);
   };
@@ -136,6 +149,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setSyncMessage({ ok: false, text: err instanceof Error ? err.message : '寫入失敗' });
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleImport = async (file: File) => {
+    try {
+      setMessage(onImportBackup(await file.text()));
+      setDraft(loadSettings()); // may have been restored from the backup
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : '匯入失敗');
     }
   };
 
@@ -336,7 +358,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 onClick={handleExport}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-xs font-medium text-slate-200 hover:bg-borderSubtle"
@@ -344,6 +366,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <Download className="h-3.5 w-3.5" />
                 匯出備份
               </button>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-xs font-medium text-slate-200 focus-within:ring-2 focus-within:ring-strength hover:bg-borderSubtle">
+                <Upload className="h-3.5 w-3.5" />
+                匯入備份
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = ''; // allow choosing the same file again
+                    if (file) handleImport(file);
+                  }}
+                />
+              </label>
               <button
                 onClick={handleReset}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-alert/30 bg-alert/10 px-3 py-2 text-xs font-medium text-alert hover:bg-alert/20"
@@ -360,6 +396,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               儲存設定
             </button>
           </div>
+          <p className="text-center text-[11px] text-slate-500">版本 {__APP_VERSION__}</p>
         </div>
       </div>
     </div>

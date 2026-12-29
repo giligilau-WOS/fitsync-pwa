@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Check,
@@ -28,7 +28,14 @@ import {
   calculateEffectiveSets,
   calculateEstimated1RM,
 } from '../types/fitness';
-import { DraftSet, loadWorkoutDraft, saveWorkoutDraft } from '../services/localStore';
+import { CardioHistory, StrengthHistory } from '../components/WorkoutHistory';
+import {
+  DraftSet,
+  loadRestEndsAt,
+  loadWorkoutDraft,
+  saveRestEndsAt,
+  saveWorkoutDraft,
+} from '../services/localStore';
 import { useDateFollowingToday } from '../utils/localDate';
 
 interface WorkoutPageProps {
@@ -37,7 +44,10 @@ interface WorkoutPageProps {
   strengthSets: StrengthSetEntry[];
   initialSubMode?: 'strength' | 'cardio';
   onAddStrengthSets: (newSets: StrengthSetEntry[]) => void;
+  cardioEntries: CardioEntry[];
   onAddCardio: (entry: CardioEntry) => void;
+  onChangeCardio: (before: CardioEntry, after: CardioEntry | null) => void;
+  onChangeStrength: (before: StrengthSetEntry, after: StrengthSetEntry | null) => void;
   onAddCustomExercise: (ex: ExerciseDefinition) => void;
   onJumpToScan: () => void;
 }
@@ -48,7 +58,10 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
   strengthSets,
   initialSubMode = 'strength',
   onAddStrengthSets,
+  cardioEntries,
   onAddCardio,
+  onChangeCardio,
+  onChangeStrength,
   onAddCustomExercise,
   onJumpToScan,
 }) => {
@@ -69,8 +82,9 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
   const [workoutSavedMsg, setWorkoutSavedMsg] = useState<string | null>(null);
 
   // Rest timer
-  const [restSeconds, setRestSeconds] = useState<number>(0);
-  const [timerRunning, setTimerRunning] = useState(false);
+  const [restEndsAt, setRestEndsAt] = useState(loadRestEndsAt);
+  const [now, setNow] = useState(() => Date.now());
+  const restSeconds = Math.max(0, Math.ceil((restEndsAt - now) / 1000));
 
   // Custom exercise form
   const [showCustomModal, setShowCustomModal] = useState(false);
@@ -85,9 +99,11 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
   const { date: cardioDate, setDate: setCardioDate, today } = useDateFollowingToday();
   const [cardioType, setCardioType] = useState<CardioActivityType>('慢跑');
   const [cardioTime, setCardioTime] = useState('19:30');
-  const [cardioDuration, setCardioDuration] = useState('40');
-  const [cardioActiveKcal, setCardioActiveKcal] = useState('380');
-  const [cardioAvgHr, setCardioAvgHr] = useState('145');
+  const [cardioDuration, setCardioDuration] = useState('');
+  const [cardioActiveKcal, setCardioActiveKcal] = useState('');
+  const [cardioAvgHr, setCardioAvgHr] = useState('');
+  const [editingCardio, setEditingCardio] = useState<CardioEntry | null>(null);
+  const cardioFormRef = useRef<HTMLFormElement>(null);
   const [cardioDistance, setCardioDistance] = useState('');
   const [cardioNotes, setCardioNotes] = useState('');
 
@@ -105,19 +121,15 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
     setSubMode(initialSubMode);
   }, [initialSubMode]);
 
+  // Count down to a saved end time, so leaving the page or locking the phone does not stop it.
   useEffect(() => {
-    if (!timerRunning || restSeconds <= 0) return;
+    if (restEndsAt <= Date.now()) return;
     const t = setInterval(() => {
-      setRestSeconds((prev) => {
-        if (prev <= 1) {
-          setTimerRunning(false);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      setNow(Date.now());
+      if (Date.now() >= restEndsAt) clearInterval(t);
+    }, 500);
     return () => clearInterval(t);
-  }, [timerRunning, restSeconds]);
+  }, [restEndsAt]);
 
   const filteredExercises = useMemo(() => {
     return exercises.filter((ex) => {
@@ -217,8 +229,10 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
   };
 
   const startRestTimer = (secs: number) => {
-    setRestSeconds(secs);
-    setTimerRunning(true);
+    const endsAt = secs > 0 ? Date.now() + secs * 1000 : 0;
+    setNow(Date.now());
+    setRestEndsAt(endsAt);
+    saveRestEndsAt(endsAt);
   };
 
   // Live effective sets calculation for completed sets in current workout
@@ -294,10 +308,33 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
     setShowCustomModal(false);
   };
 
+  const resetCardioForm = () => {
+    setEditingCardio(null);
+    setCardioDuration('');
+    setCardioActiveKcal('');
+    setCardioAvgHr('');
+    setCardioDistance('');
+    setCardioNotes('');
+  };
+
+  const startEditCardio = (c: CardioEntry) => {
+    setEditingCardio(c);
+    setCardioType(c.activityType);
+    setCardioDate(c.date);
+    setCardioTime(c.time);
+    setCardioDuration(String(c.durationMin));
+    setCardioActiveKcal(String(c.activeKcal));
+    setCardioAvgHr(c.avgHr ? String(c.avgHr) : '');
+    setCardioDistance(c.distanceKm ? String(c.distanceKm) : '');
+    setCardioNotes(c.notes ?? '');
+    cardioFormRef.current?.scrollIntoView({ block: 'start' });
+  };
+
   const handleSaveCardio = (e: React.FormEvent) => {
     e.preventDefault();
     const entry: CardioEntry = {
-      id: `c_${Date.now()}`,
+      ...editingCardio, // keep fields the form does not show
+      id: editingCardio?.id ?? `c_${Date.now()}`,
       date: cardioDate,
       time: cardioTime,
       activityType: cardioType,
@@ -305,12 +342,17 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
       activeKcal: Number(cardioActiveKcal) || 0,
       avgHr: cardioAvgHr ? Number(cardioAvgHr) : undefined,
       distanceKm: cardioDistance ? Number(cardioDistance) : undefined,
-      source: 'manual',
+      source: editingCardio?.source ?? 'manual',
       notes: cardioNotes || undefined,
     };
-    onAddCardio(entry);
-    setCardioNotes('');
-    setWorkoutSavedMsg(`已新增「${cardioType}」${entry.durationMin} 分鐘紀錄！`);
+    if (editingCardio) {
+      onChangeCardio(editingCardio, entry);
+      setCardioDate(today);
+    } else {
+      onAddCardio(entry);
+    }
+    resetCardioForm();
+    setWorkoutSavedMsg(`${editingCardio ? '已修改' : '已新增'}「${cardioType}」${entry.durationMin} 分鐘紀錄！`);
     setTimeout(() => setWorkoutSavedMsg(null), 3000);
   };
 
@@ -398,10 +440,7 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                 ))}
                 {restSeconds > 0 && (
                   <button
-                    onClick={() => {
-                      setRestSeconds(0);
-                      setTimerRunning(false);
-                    }}
+                    onClick={() => startRestTimer(0)}
                     className="rounded-lg bg-alert/20 px-2 py-1 text-[11px] font-semibold text-alert"
                   >
                     歸零
@@ -686,6 +725,8 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
               })}
             </div>
           </div>
+
+          <StrengthHistory sets={strengthSets} onChange={onChangeStrength} />
         </div>
       ) : (
         /* Cardio Logging Mode */
@@ -699,8 +740,11 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
             </div>
           </div>
 
-          <form onSubmit={handleSaveCardio} className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-4">
-            <h3 className="text-sm font-bold text-white">手動新增有氧紀錄</h3>
+          <form
+            ref={cardioFormRef}
+            onSubmit={handleSaveCardio}
+            className="scroll-mt-24 rounded-2xl border border-borderSubtle bg-surface p-4 space-y-4">
+            <h3 className="text-sm font-bold text-white">{editingCardio ? '修改有氧紀錄' : '手動新增有氧紀錄'}</h3>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
               {CARDIO_TYPES.map((type) => (
                 <button
@@ -741,6 +785,8 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                 <label className="mb-1 block text-xs text-slate-400">運動時間 (分鐘)</label>
                 <input
                   type="number"
+                  min="1"
+                  required
                   value={cardioDuration}
                   onChange={(e) => setCardioDuration(e.target.value)}
                   className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-bold text-white"
@@ -790,9 +836,30 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
               type="submit"
               className="w-full rounded-xl bg-cardio py-3 text-sm font-bold text-canvas hover:opacity-90 active:scale-[0.99]"
             >
-              儲存有氧紀錄
+              {editingCardio ? '儲存修改' : '儲存有氧紀錄'}
             </button>
+            {editingCardio && (
+              <button
+                type="button"
+                onClick={() => {
+                  resetCardioForm();
+                  setCardioDate(today);
+                }}
+                className="w-full py-1 text-xs font-semibold text-slate-400"
+              >
+                取消
+              </button>
+            )}
           </form>
+
+          <CardioHistory
+            entries={cardioEntries}
+            onEdit={startEditCardio}
+            onDelete={(c) => {
+              if (editingCardio?.id === c.id) resetCardioForm();
+              onChangeCardio(c, null);
+            }}
+          />
         </div>
       )}
 

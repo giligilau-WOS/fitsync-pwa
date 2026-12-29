@@ -16,6 +16,8 @@ import {
   DietEntry,
   ExerciseDefinition,
   PendingSyncItem,
+  RecordEntry,
+  RecordType,
   StrengthSetEntry,
   WaterEntry,
   WaterTap,
@@ -24,6 +26,7 @@ import {
 import {
   enqueuePendingSync,
   enqueuePendingSyncMany,
+  enqueueRecordChange,
   loadAllExercises,
   loadBodyMetrics,
   loadCardioEntries,
@@ -45,10 +48,7 @@ import {
   saveWaterEntries,
 } from './services/localStore';
 import {
-  appendBodyMetricRows,
-  appendCardioRow,
-  appendDietRow,
-  appendStrengthRows,
+  applyRecordChanges,
   appendWaterRows,
   getCachedGoogleToken,
   pullAllFromGoogleSheets,
@@ -61,8 +61,13 @@ import {
   isAlreadyInSheet,
   isWaterTap,
   mergePendingIntoPulled,
+  mergeBody,
   mergeWater,
+  entryKey,
+  SheetData,
 } from './services/pendingMerge';
+import { missingFromDevice, parseBackup, settingsFromBackup } from './services/backup';
+import { UpdateBanner } from './components/UpdateBanner';
 import { DashboardPage } from './pages/DashboardPage';
 import { WorkoutPage } from './pages/WorkoutPage';
 import { ScaleAndScanPage } from './pages/ScaleAndScanPage';
@@ -79,6 +84,15 @@ const NAV_ITEMS: { key: TabKey; label: string; icon: React.FC<{ className?: stri
   { key: 'scale', label: '體重數據', icon: Scale },
   { key: 'analysis', label: '交叉分析', icon: BarChart3 },
 ];
+
+const TAB_OF: Record<PendingSyncItem['type'], string> = {
+  body: 'Sheet1',
+  cardio: 'Cardio_Log',
+  strength: 'Strength_Log',
+  diet: 'Diet_Log',
+  water: 'Water_Log',
+};
+const RECORD_TYPES: RecordType[] = ['body', 'cardio', 'strength', 'diet'];
 
 const newWaterTapId = () => `w_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -151,7 +165,7 @@ export function App() {
     setSyncNotice(null);
     try {
       const pendingBefore = loadPendingSync();
-      let pulled;
+      let pulled: SheetData & { missingTabs?: string[] };
       if (currentSettings.googleClientId.trim()) {
         const token = await ensureToken(currentSettings.googleClientId);
         pulled = await pullAllFromGoogleSheets(sid, token);
@@ -159,16 +173,20 @@ export function App() {
         pulled = await pullAllFromPublicCsv(sid);
       }
       // Already in the sheet (typed there directly, or an upload whose reply was lost).
-      const alreadyThere = loadPendingSync().filter((x) => isAlreadyInSheet(x, pulled));
+      // A missing tab says nothing about its records, so leave those alone.
+      const missing = new Set(pulled.missingTabs ?? []);
+      const alreadyThere = loadPendingSync().filter(
+        (x) => !missing.has(TAB_OF[x.type]) && isAlreadyInSheet(x, pulled),
+      );
       setPendingSync(removePendingSync(alreadyThere.map((x) => x.id)));
       // Include items uploaded or added while the pull was in flight; later entries win.
       const pending = [...pendingBefore, ...loadPendingSync()];
       const merged = mergePendingIntoPulled(pulled, pending);
       setBodyMetrics(merged.bodyMetrics);
-      setCardioEntries(merged.cardio);
-      setStrengthSets(merged.strength);
-      setDietEntries(merged.diet);
-      setWaterEntries(merged.water);
+      if (!missing.has('Cardio_Log')) setCardioEntries(merged.cardio);
+      if (!missing.has('Strength_Log')) setStrengthSets(merged.strength);
+      if (!missing.has('Diet_Log')) setDietEntries(merged.diet);
+      if (!missing.has('Water_Log')) setWaterEntries(merged.water);
       handleSaveSettings({
         ...loadSettings(),
         syncMode: 'google_sheets',
@@ -179,7 +197,8 @@ export function App() {
         kind: 'ok',
         text:
           `已更新：體重 ${pulled.bodyMetrics.length}、有氧 ${pulled.cardio.length}、重訓 ${pulled.strength.length} 組、飲食 ${pulled.diet.length} 餐、飲水 ${pulled.water.length} 天` +
-          (waiting > 0 ? `。另有 ${waiting} 筆尚未上傳，已保留在本機` : ''),
+          (waiting > 0 ? `。另有 ${waiting} 筆尚未上傳，已保留在本機` : '') +
+          (missing.size > 0 ? `。試算表缺少分頁：${[...missing].join('、')}` : ''),
       });
       setTimeout(() => setSyncNotice(null), 4500);
     } catch (err) {
@@ -214,20 +233,11 @@ export function App() {
     );
 
     // Drop each item from the queue as soon as it is written, so a retry never repeats it.
-    const body = todo.filter((x) => x.type === 'body');
-    if (body.length > 0) {
-      await appendBodyMetricRows(sid, token, body.map((x) => x.payload as BodyMetricEntry));
-      markUploaded(body);
-    }
-    for (const item of todo) {
-      if (item.type === 'cardio') {
-        await appendCardioRow(sid, token, item.payload as CardioEntry);
-      } else if (item.type === 'diet') {
-        await appendDietRow(sid, token, item.payload as DietEntry);
-      } else {
-        continue;
-      }
-      markUploaded([item]);
+    for (const type of RECORD_TYPES) {
+      const changes = todo.filter((x) => x.type === type);
+      if (changes.length === 0) continue;
+      await applyRecordChanges(sid, token, type, changes);
+      markUploaded(changes);
     }
     const water = todo.filter((x) => x.type === 'water');
     if (water.length > 0) {
@@ -247,15 +257,68 @@ export function App() {
       await appendWaterRows(sid, token, rows);
       markUploaded(water);
     }
-    const strength = todo.filter((x) => x.type === 'strength');
-    if (strength.length > 0) {
-      await appendStrengthRows(sid, token, strength.map((x) => x.payload as StrengthSetEntry));
-      markUploaded(strength);
-    }
     handleSaveSettings({ ...loadSettings(), lastSyncedAt: new Date().toISOString() });
   };
 
   const handleDiscardPending = (id: string) => setPendingSync(removePendingSync([id]));
+
+  /** Edit a record, or delete it when `after` is null. */
+  const changeRecord = <T extends RecordEntry>(
+    type: RecordType,
+    setRecords: React.Dispatch<React.SetStateAction<T[]>>,
+    before: T,
+    after: T | null,
+  ) => {
+    const isBefore = (x: T) => entryKey(type, x) === entryKey(type, before);
+    setRecords((prev) => {
+      if (!after) return prev.filter((x) => !isBefore(x));
+      const next = prev.map((x) => (isBefore(x) ? after : x));
+      if (type === 'strength') return next;
+      const order = type === 'body' ? 1 : -1;
+      return next.sort((a, b) => order * a.date.localeCompare(b.date));
+    });
+    setPendingSync(enqueueRecordChange(type, before, after));
+  };
+
+  const handleImportBackup = (text: string): string => {
+    const backup = parseBackup(text);
+    const missing = missingFromDevice(backup, {
+      bodyMetrics,
+      cardio: cardioEntries,
+      strength: strengthSets,
+      diet: dietEntries,
+      water: waterEntries,
+    });
+    // Queue them too: records already in the sheet are recognised and skipped on upload.
+    for (const type of RECORD_TYPES) enqueuePendingSyncMany(type, missing[type]);
+    const queue = enqueuePendingSyncMany('water', missing.water);
+    setPendingSync(queue);
+    const byDate = (a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date);
+    setBodyMetrics([...bodyMetrics, ...(missing.body as BodyMetricEntry[])].sort(byDate));
+    setCardioEntries(
+      [...cardioEntries, ...(missing.cardio as CardioEntry[])].sort((a, b) => byDate(b, a)),
+    );
+    setStrengthSets([...strengthSets, ...(missing.strength as StrengthSetEntry[])]);
+    setDietEntries([...dietEntries, ...(missing.diet as DietEntry[])].sort((a, b) => byDate(b, a)));
+    if (missing.water.length > 0) {
+      setWaterEntries(mergeWater(waterEntries, queue.slice(-missing.water.length)));
+    }
+
+    const custom = loadCustomExercises();
+    const known = new Set(custom.map((x) => x.id));
+    saveCustomExercises([...custom, ...backup.customExercises.filter((x) => !known.has(x.id))]);
+    setExercises(loadAllExercises());
+    // On a fresh device, bring back goals and the sheet connection as well.
+    const freshDevice = !loadSettings().spreadsheetId.trim();
+    if (freshDevice) handleSaveSettings(settingsFromBackup(backup, loadSettings()));
+
+    const added = Object.values(missing).reduce((sum, list) => sum + list.length, 0);
+    return (
+      (added > 0 ? `已匯入 ${added} 筆這台裝置沒有的紀錄。` : '備份裡的紀錄這台裝置都有了。') +
+      (freshDevice ? '目標與試算表設定也已還原。' : '') +
+      (backup.invalid > 0 ? `有 ${backup.invalid} 筆格式不完整，已略過。` : '')
+    );
+  };
 
   const handleAddBodyMetric = (entry: BodyMetricEntry) => {
     setBodyMetrics((prev) =>
@@ -274,7 +337,10 @@ export function App() {
     if (fresh.length > 0) setPendingSync(enqueuePendingSyncMany('body', fresh));
     setBodyMetrics((prev) => {
       const map = new Map(prev.map((x) => [bodyKey(x), x]));
-      for (const e of entries) map.set(bodyKey(e), e);
+      for (const e of entries) {
+        const old = map.get(bodyKey(e));
+        map.set(bodyKey(e), old ? mergeBody(old, e) : e);
+      }
       return [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
     });
   };
@@ -455,6 +521,10 @@ export function App() {
               bodyMetrics={bodyMetrics}
               cardioEntries={cardioEntries}
               strengthSets={strengthSets}
+              dietEntries={dietEntries}
+              waterEntries={waterEntries}
+              dailyCalorieGoal={settings.dailyCalorieGoal}
+              dailyProteinGoalG={settings.dailyProteinGoalG}
               targetWeightKg={settings.targetWeightKg}
               lastSyncedAt={settings.lastSyncedAt}
               isSyncing={isSyncing}
@@ -473,7 +543,14 @@ export function App() {
               strengthSets={strengthSets}
               initialSubMode={workoutSubMode}
               onAddStrengthSets={handleAddStrengthSets}
+              cardioEntries={cardioEntries}
               onAddCardio={handleAddCardio}
+              onChangeCardio={(before, after) =>
+                changeRecord('cardio', setCardioEntries, before, after)
+              }
+              onChangeStrength={(before, after) =>
+                changeRecord('strength', setStrengthSets, before, after)
+              }
               onAddCustomExercise={handleAddCustomExercise}
               onJumpToScan={() => handleNavigate('scale', 'scan')}
             />
@@ -487,6 +564,7 @@ export function App() {
               dailyProteinGoalG={settings.dailyProteinGoalG}
               latestWeightKg={latestWeightKg}
               onAddDiet={handleAddDiet}
+              onChangeDiet={(before, after) => changeRecord('diet', setDietEntries, before, after)}
               onAddWater={handleAddWater}
               onRemoveWater={handleRemoveWater}
               onRefresh={() => {
@@ -501,6 +579,9 @@ export function App() {
               bodyMetrics={bodyMetrics}
               heightCm={settings.heightCm}
               onAddBodyMetric={handleAddBodyMetric}
+              onChangeBodyMetric={(before, after) =>
+                changeRecord('body', setBodyMetrics, before, after)
+              }
               onImportBodyMetrics={handleImportBodyMetrics}
               onOpenSettings={() => setSettingsOpen(true)}
             />
@@ -542,7 +623,10 @@ export function App() {
         })}
       </nav>
 
+      <UpdateBanner />
+
       <SettingsModal
+        onImportBackup={handleImportBackup}
         isOpen={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         settings={settings}

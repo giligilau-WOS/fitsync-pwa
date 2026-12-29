@@ -237,6 +237,9 @@ export interface WaterTap {
   undoOf?: string;
 }
 
+export type RecordType = 'body' | 'cardio' | 'strength' | 'diet';
+export type RecordEntry = BodyMetricEntry | CardioEntry | StrengthSetEntry | DietEntry;
+
 export interface PendingSyncItem {
   id: string;
   type: 'body' | 'cardio' | 'strength' | 'diet' | 'water';
@@ -248,6 +251,9 @@ export interface PendingSyncItem {
     | DietEntry
     | WaterEntry
     | WaterTap;
+  /** Missing = new record. Edits and deletes keep the version the sheet still has in `before`. */
+  op?: 'update' | 'delete';
+  before?: RecordEntry;
   createdAt: string;
 }
 
@@ -277,6 +283,11 @@ export function normalizeDate(raw: string): string {
 export function normalizeTime(raw: string): string {
   const m = raw.trim().match(/^(\d{1,2}):(\d{2})/);
   return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
+}
+
+/** Suggested daily water: 30 ml per kg, rounded to 100. */
+export function waterGoalMl(weightKg: number): number {
+  return weightKg > 0 ? Math.round((weightKg * 30) / 100) * 100 : 2500;
 }
 
 export function toDisplayDate(iso: string): string {

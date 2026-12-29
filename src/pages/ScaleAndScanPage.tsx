@@ -2,8 +2,10 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   FileSpreadsheet,
+  Pencil,
   Plus,
   RefreshCw,
+  Trash2,
 } from 'lucide-react';
 import {
   Line,
@@ -14,7 +16,9 @@ import {
   YAxis,
   CartesianGrid,
 } from 'recharts';
-import { BodyMetricEntry, latestMeasured } from '../types/fitness';
+import { BodyMetricEntry, latestMeasured, normalizeTime } from '../types/fitness';
+import { bodyKey } from '../services/pendingMerge';
+import { buildBodyEntry } from '../utils/bodyEntry';
 import { estimateHeightM } from '../utils/advancedMetrics';
 import { useDateFollowingToday } from '../utils/localDate';
 import { parseOkokCsvText } from '../services/localStore';
@@ -23,6 +27,7 @@ interface ScaleAndScanPageProps {
   bodyMetrics: BodyMetricEntry[];
   heightCm?: number;
   onAddBodyMetric: (entry: BodyMetricEntry) => void;
+  onChangeBodyMetric: (before: BodyMetricEntry, after: BodyMetricEntry | null) => void;
   onImportBodyMetrics: (entries: BodyMetricEntry[]) => void;
   onOpenSettings: () => void;
 }
@@ -50,6 +55,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
   bodyMetrics,
   heightCm,
   onAddBodyMetric,
+  onChangeBodyMetric,
   onImportBodyMetrics,
   onOpenSettings,
 }) => {
@@ -68,8 +74,10 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
 
   // Quick manual entry state
   // Fields start empty so an old reading is never saved as a new measurement.
-  const { date, setDate } = useDateFollowingToday();
+  const { date, setDate, today } = useDateFollowingToday();
   const [time, setTime] = useState('06:30');
+  const [editing, setEditing] = useState<BodyMetricEntry | null>(null);
+  const [historyLimit, setHistoryLimit] = useState(5);
   const [weightKg, setWeightKg] = useState('');
   const [bodyFatPct, setBodyFatPct] = useState('');
   const [skeletalMuscleKg, setSkeletalMuscleKg] = useState('');
@@ -99,6 +107,27 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
     }
   };
 
+  const startEdit = (b: BodyMetricEntry) => {
+    const text = (n: number) => (n > 0 ? String(n) : '');
+    setEditing(b);
+    setErrorMsg(null);
+    setDate(b.date);
+    setTime(normalizeTime(b.time) || '00:00');
+    setWeightKg(text(b.weightKg));
+    setBodyFatPct(text(b.bodyFatPct));
+    setSkeletalMuscleKg(text(b.skeletalMuscleKg));
+    setWaterPct(text(b.waterPct));
+    setBmrKcal(text(b.bmrKcal));
+    window.scrollTo({ top: 0 });
+  };
+
+  const cancelEdit = () => {
+    setEditing(null);
+    setDate(today);
+    for (const clear of [setWeightKg, setBodyFatPct, setSkeletalMuscleKg, setWaterPct, setBmrKcal])
+      clear('');
+  };
+
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -107,36 +136,39 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
       setErrorMsg('請填入有效的體重數值。');
       return;
     }
-    const bf = Number(bodyFatPct) || 0;
-    const muscle = Number(skeletalMuscleKg) || 0;
-    const water = Number(waterPct) || 0;
-    const round1 = (n: number) => Number(n.toFixed(1));
-    const fatMassKg = round1((w * bf) / 100);
+    const key = bodyKey({ date, time });
+    const sameTime = sortedBody.find((b) => bodyKey(b) === key && b !== editing);
+    if (editing && sameTime) {
+      setErrorMsg('這個日期和時間已有另一筆紀錄，請改用其他時間。');
+      return;
+    }
+    if (
+      sameTime &&
+      !window.confirm(`${date} ${time} 已有 ${sameTime.weightKg} kg，要改成 ${w} kg 嗎？`)
+    ) {
+      return;
+    }
+    const base = editing ?? sameTime;
+    // Editing shows every value, so an emptied field is cleared; otherwise blank means unchanged.
+    const read = (text: string, old = 0) => Number(text) || (editing ? 0 : old);
     const { heightM } = estimateHeightM(bodyMetrics, heightCm);
-    // 0 = not measured. Only fill in what follows from the numbers typed here.
-    const entry: BodyMetricEntry = {
-      id: `body_${date}_${time.replace(':', '')}`,
-      date,
-      time,
-      weightKg: w,
-      bmi: heightM > 0 ? round1(w / (heightM * heightM)) : 0,
-      bodyFatPct: bf,
-      fatMassKg,
-      skeletalMusclePct: round1((muscle / w) * 100),
-      skeletalMuscleKg: muscle,
-      muscleRatioPct: 0,
-      muscleMassKg: 0,
-      visceralFat: 0,
-      waterPct: water,
-      waterKg: round1((w * water) / 100),
-      bmrKcal: Number(bmrKcal) || 0,
-      obesityPct: 0,
-      boneMassKg: 0,
-      proteinPct: 0,
-      leanBodyMassKg: bf > 0 ? round1(w - fatMassKg) : 0,
-      bodyAge: 0,
-    };
-    onAddBodyMetric(entry);
+    const entry = buildBodyEntry(
+      {
+        date,
+        time,
+        weightKg: w,
+        bodyFatPct: read(bodyFatPct, base?.bodyFatPct),
+        skeletalMuscleKg: read(skeletalMuscleKg, base?.skeletalMuscleKg),
+        waterPct: read(waterPct, base?.waterPct),
+        bmrKcal: read(bmrKcal, base?.bmrKcal),
+      },
+      heightM,
+      base,
+    );
+    if (base) onChangeBodyMetric(base, entry);
+    else onAddBodyMetric(entry);
+    setEditing(null);
+    if (editing) setDate(today);
     setWeightKg('');
     setBodyFatPct('');
     setSkeletalMuscleKg('');
@@ -264,11 +296,17 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
               type="submit"
               className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-fat py-2.5 text-xs font-bold text-canvas hover:opacity-90 active:scale-[0.98]"
             >
-              <Plus className="h-4 w-4" />
-              新增紀錄
+              {!editing && <Plus className="h-4 w-4" />}
+              {editing ? '儲存修改' : '新增紀錄'}
             </button>
           </div>
         </form>
+
+        {editing && (
+          <button onClick={cancelEdit} className="w-full py-1 text-xs font-semibold text-slate-400">
+            取消修改 {editing.date} {editing.time}
+          </button>
+        )}
 
         {errorMsg && (
           <div className="rounded-xl border border-alert/30 bg-alert/10 px-3 py-2 text-xs text-alert">
@@ -349,6 +387,61 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
           )}
         </div>
       </div>
+
+      {/* History with edit / delete */}
+      {sortedBody.length > 0 && (
+        <section className="rounded-2xl border border-borderSubtle bg-surface p-4">
+          <h3 className="text-sm font-bold text-white">體重紀錄</h3>
+          <ul className="divide-y divide-borderSubtle">
+            {[...sortedBody]
+              .reverse()
+              .slice(0, historyLimit)
+              .map((b, idx) => (
+                <li key={`${b.id}_${idx}`} className="flex items-center py-1.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-slate-100">
+                      {b.weightKg} kg
+                      {b.bodyFatPct > 0 && (
+                        <span className="ml-2 text-xs font-normal text-slate-400">
+                          體脂 {b.bodyFatPct}%
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {b.date} {b.time}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => startEdit(b)}
+                    aria-label={`修改 ${b.date} 體重`}
+                    className="flex h-11 w-11 items-center justify-center text-slate-500 hover:text-slate-200"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (!window.confirm(`刪除 ${b.date} ${b.time} 的 ${b.weightKg} kg？`)) return;
+                      if (editing) cancelEdit();
+                      onChangeBodyMetric(b, null);
+                    }}
+                    aria-label={`刪除 ${b.date} 體重`}
+                    className="flex h-11 w-11 items-center justify-center text-slate-500 hover:text-alert"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </li>
+              ))}
+          </ul>
+          {sortedBody.length > historyLimit && (
+            <button
+              onClick={() => setHistoryLimit(historyLimit + 20)}
+              className="w-full py-2.5 text-xs font-semibold text-strength"
+            >
+              顯示更早的紀錄（{sortedBody.length - historyLimit}）
+            </button>
+          )}
+        </section>
+      )}
 
       {/* Latest 19-metric breakdown grid */}
       {latest && (
