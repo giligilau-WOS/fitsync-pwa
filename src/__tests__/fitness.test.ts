@@ -170,3 +170,74 @@ describe('Diet_Log Parsing & Nutrition Cross-Analysis', () => {
     expect(analysis[0].nextDayWeightDelta).not.toBeNull();
   });
 });
+
+import {
+  computeEatingWindowAnalysis,
+  computeFuelingVsPerformance,
+  computeTrainingFatigueAndRecovery,
+  computeTrueTdeeInsight,
+  computeWaterWeightReasons,
+} from '../utils/crossDomainInsights';
+
+describe('Cross-Domain Insights Engines', () => {
+  it('reports maturity progress when diet days are below threshold for True TDEE', () => {
+    const insight = computeTrueTdeeInsight(SEED_BODY_METRICS, [], SEED_CARDIO);
+    expect(insight.ready).toBe(false);
+    expect(insight.maturityPct).toBeGreaterThan(0);
+    expect(insight.maturityPct).toBeLessThan(100);
+  });
+
+  it('computes True TDEE, NEAT, and low-confidence warning when enough data exists', () => {
+    const diet = parseDietRows([
+      ['d1', '2026-05-01', '08:00', '早餐', '蛋餅', '', '1600', '90', '160', '55', '', '', '1800', '低', 'gemini_photo', ''],
+      ['d2', '2026-05-02', '08:30', '早餐', '餐盒', '', '1650', '95', '170', '50', '', '', '1900', '低', 'gemini_photo', ''],
+      ['d3', '2026-05-03', '09:00', '早餐', '便當', '', '1700', '100', '180', '55', '', '', '2000', '中', 'gemini_photo', ''],
+      ['d4', '2026-05-04', '08:15', '早餐', '定食', '', '1550', '88', '150', '52', '', '', '1700', '高', 'gemini_photo', ''],
+      ['d5', '2026-05-05', '08:00', '早餐', '雞胸', '', '1600', '110', '140', '45', '', '', '1600', '高', 'gemini_photo', ''],
+      ['d6', '2026-05-06', '08:45', '早餐', '牛肉麵', '', '1750', '92', '190', '58', '', '', '2800', '低', 'gemini_photo', ''],
+      ['d7', '2026-05-07', '08:20', '早餐', '沙拉', '', '1500', '90', '130', '48', '', '', '1500', '高', 'gemini_photo', ''],
+    ]);
+    const tdee = computeTrueTdeeInsight(SEED_BODY_METRICS, diet, SEED_CARDIO);
+    expect(tdee.ready).toBe(true);
+    expect(tdee.trueTdeeKcal).toBeGreaterThan(1500);
+    expect(tdee.hasLowConfidenceWarning).toBe(true);
+  });
+
+  it('tags high-sodium and high-carb next-day weight jumps', () => {
+    const diet = parseDietRows([
+      ['ds1', '2026-05-05', '19:00', '晚餐', '火鍋', '', '2200', '80', '240', '80', '', '', '3200', '中', 'gemini_photo', ''],
+    ]);
+    const reasons = computeWaterWeightReasons(SEED_BODY_METRICS, diet, SEED_CARDIO, SEED_STRENGTH);
+    const may6 = reasons.find((r) => r.date === '2026-05-06');
+    expect(may6).toBeDefined();
+    expect(may6?.tags).toContain('高鈉水腫');
+    expect(may6?.tags).toContain('高碳肝醣儲水');
+  });
+
+  it('computes eating window hours and late-meal flags', () => {
+    const diet = parseDietRows([
+      ['e1', '2026-05-12', '10:00', '早餐', '蛋', '', '300', '20', '10', '18', '', '', '400', '高', 'manual', ''],
+      ['e2', '2026-05-12', '19:30', '晚餐', '餐盒', '', '600', '40', '55', '20', '', '', '900', '中', 'gemini_photo', ''],
+      ['e3', '2026-05-11', '08:00', '早餐', '豆漿', '', '200', '15', '10', '8', '', '', '100', '高', 'manual', ''],
+      ['e4', '2026-05-11', '22:00', '宵夜', '鹹酥雞', '', '700', '30', '50', '40', '', '', '1500', '低', 'gemini_photo', ''],
+    ]);
+    const ew = computeEatingWindowAnalysis(diet, SEED_BODY_METRICS);
+    expect(ew.hasData).toBe(true);
+    expect(ew.goalMetDays).toBe(1);
+    expect(ew.lateMealDays).toBe(1);
+  });
+
+  it('computes ACWR, push:pull ratio, and muscle recovery days', () => {
+    const fatigue = computeTrainingFatigueAndRecovery(SEED_STRENGTH, SEED_CARDIO);
+    expect(fatigue.recovery).toHaveLength(6);
+    expect(fatigue.pushSets7d).toBeGreaterThan(0);
+    expect(fatigue.pullSets7d).toBeGreaterThan(0);
+    expect(fatigue.pushPullRatio).not.toBeNull();
+  });
+
+  it('guards fueling comparison when fewer than 4 paired days exist', () => {
+    const fueling = computeFuelingVsPerformance([], SEED_CARDIO, SEED_STRENGTH, SEED_BODY_METRICS);
+    expect(fueling.ready).toBe(false);
+    expect(fueling.pairedDaysCount).toBe(0);
+  });
+});
