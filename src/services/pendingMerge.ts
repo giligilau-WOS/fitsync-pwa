@@ -5,6 +5,7 @@ import {
   PendingSyncItem,
   StrengthSetEntry,
   WaterEntry,
+  WaterTap,
 } from '../types/fitness';
 
 export interface SheetData {
@@ -30,31 +31,50 @@ function overlay<T>(pulled: T[], pending: T[], key: (entry: T) => string): T[] {
  * Water is queued as one item per tap and added to whatever total the sheet holds, so a
  * device that has not seen the latest total cannot overwrite it.
  */
-export function addPendingWater(baseMl: number, pending: WaterEntry[]): number {
+export function addPendingWater(baseMl: number, pending: (WaterEntry | WaterTap)[]): number {
   return pending.reduce(
     (total, w) =>
-      w.deltaMl === undefined
-        ? Math.max(total, w.totalMl) // queued by an older version as a day total
-        : Math.max(0, total + w.deltaMl),
+      isWaterTap(w)
+        ? Math.max(0, total + w.deltaMl)
+        : Math.max(total, w.totalMl), // queued by an older version as a day total
     baseMl,
   );
 }
 
-/** One row per date: the sheet's total plus every pending tap for that date. */
+export function isWaterTap(w: PendingSyncItem['payload']): w is WaterTap {
+  return 'deltaMl' in w;
+}
+
+/** One entry per date: the sheet's total plus every pending tap for that date. */
 export function mergeWater(sheet: WaterEntry[], pending: PendingSyncItem[]): WaterEntry[] {
   const byDate = new Map(sheet.map((w) => [w.date, w]));
   for (const date of new Set(pending.map((p) => p.payload.date))) {
-    const items = pending.filter((p) => p.payload.date === date);
+    const items = pending
+      .filter((p) => p.payload.date === date)
+      .map((p) => p.payload as WaterEntry | WaterTap);
     const base = byDate.get(date);
     byDate.set(date, {
       id: date,
       date,
-      totalMl: addPendingWater(base?.totalMl ?? 0, items.map((p) => p.payload as WaterEntry)),
+      totalMl: addPendingWater(base?.totalMl ?? 0, items),
       notes: base?.notes,
-      syncIds: items.map((p) => p.id),
+      taps: [...(base?.taps ?? []), ...items.filter(isWaterTap)],
     });
   }
   return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/**
+ * Drinks to list for a day, without deleted ones, ordered by time. `otherMl` is the part of
+ * the total no listed drink explains, e.g. day totals from before drinks had a time.
+ */
+export function listWaterTaps(day: WaterEntry | undefined): { taps: WaterTap[]; otherMl: number } {
+  const all = day?.taps ?? [];
+  const undone = new Set(all.map((t) => t.undoOf).filter(Boolean));
+  const taps = all
+    .filter((t) => !t.undoOf && !undone.has(t.id))
+    .sort((a, b) => a.time.localeCompare(b.time));
+  return { taps, otherMl: (day?.totalMl ?? 0) - taps.reduce((sum, t) => sum + t.deltaMl, 0) };
 }
 
 /** Put records that have not been uploaded yet back on top of freshly pulled sheet data. */
@@ -97,12 +117,10 @@ export function isAlreadyInSheet(item: PendingSyncItem, sheet: SheetData): boole
       );
     }
     case 'water': {
-      const w = payload as WaterEntry;
-      return sheet.water.some(
-        (x) =>
-          x.date === w.date &&
-          (w.deltaMl === undefined ? x.totalMl === w.totalMl : x.syncIds?.includes(item.id)),
-      );
+      const day = sheet.water.find((x) => x.date === payload.date);
+      return isWaterTap(payload)
+        ? Boolean(day?.taps?.some((t) => t.id === payload.id))
+        : day?.totalMl === (payload as WaterEntry).totalMl;
     }
     case 'cardio':
       return sheet.cardio.some((x) => x.id === payload.id);

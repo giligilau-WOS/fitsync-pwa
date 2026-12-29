@@ -18,6 +18,7 @@ import {
   PendingSyncItem,
   StrengthSetEntry,
   WaterEntry,
+  WaterTap,
   WorkoutTemplate,
 } from './types/fitness';
 import {
@@ -48,13 +49,20 @@ import {
   appendCardioRow,
   appendDietRow,
   appendStrengthRows,
-  appendWaterRow,
+  appendWaterRows,
   getCachedGoogleToken,
   pullAllFromGoogleSheets,
   pullAllFromPublicCsv,
   requestGoogleAccessToken,
 } from './services/googleSheets';
-import { bodyKey, isAlreadyInSheet, mergePendingIntoPulled, mergeWater } from './services/pendingMerge';
+import {
+  addPendingWater,
+  bodyKey,
+  isAlreadyInSheet,
+  isWaterTap,
+  mergePendingIntoPulled,
+  mergeWater,
+} from './services/pendingMerge';
 import { DashboardPage } from './pages/DashboardPage';
 import { WorkoutPage } from './pages/WorkoutPage';
 import { ScaleAndScanPage } from './pages/ScaleAndScanPage';
@@ -71,6 +79,8 @@ const NAV_ITEMS: { key: TabKey; label: string; icon: React.FC<{ className?: stri
   { key: 'scale', label: '體重數據', icon: Scale },
   { key: 'analysis', label: '交叉分析', icon: BarChart3 },
 ];
+
+const newWaterTapId = () => `w_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
 export function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('home');
@@ -220,21 +230,22 @@ export function App() {
       markUploaded([item]);
     }
     const water = todo.filter((x) => x.type === 'water');
-    for (const date of new Set(water.map((x) => x.payload.date))) {
-      const taps = water.filter((x) => x.payload.date === date);
-      const written = mergeWater(
-        sheet.water.filter((w) => w.date === date),
-        taps,
-      )[0];
-      await appendWaterRow(sid, token, written);
-      markUploaded(taps);
-      const later = loadPendingSync().filter(
-        (x) => x.type === 'water' && x.payload.date === date,
-      );
-      setWaterEntries((prev) => [
-        ...mergeWater([written], later),
-        ...prev.filter((w) => w.date !== date),
-      ]);
+    if (water.length > 0) {
+      const totals = new Map(sheet.water.map((w) => [w.date, w]));
+      const rows = water.map(({ payload }) => {
+        const item = payload as WaterEntry | WaterTap;
+        const day = totals.get(item.date);
+        const totalMl = addPendingWater(day?.totalMl ?? 0, [item]);
+        totals.set(item.date, { id: item.date, date: item.date, totalMl, notes: day?.notes });
+        return {
+          date: item.date,
+          totalMl,
+          notes: day?.notes,
+          tap: isWaterTap(item) ? item : undefined,
+        };
+      });
+      await appendWaterRows(sid, token, rows);
+      markUploaded(water);
     }
     const strength = todo.filter((x) => x.type === 'strength');
     if (strength.length > 0) {
@@ -278,16 +289,38 @@ export function App() {
     setPendingSync(enqueuePendingSync('diet', entry));
   };
 
-  const handleAddWater = (date: string, deltaMl: number) => {
-    const current = waterEntries.find((w) => w.date === date);
-    const currentMl = current?.totalMl ?? 0;
-    const totalMl = Math.max(0, currentMl + deltaMl);
-    if (totalMl === currentMl) return;
-    const entry: WaterEntry = { id: date, date, totalMl, notes: current?.notes };
+  const applyWaterTap = (tap: WaterTap) => {
+    const pending = enqueuePendingSync('water', tap);
+    setPendingSync(pending);
+    setWaterEntries((prev) => mergeWater(prev, [pending[pending.length - 1]]));
+  };
+
+  const handleAddWater = (date: string, time: string, ml: number) => {
+    const currentMl = waterEntries.find((w) => w.date === date)?.totalMl ?? 0;
+    const deltaMl = Math.max(-currentMl, ml);
+    if (deltaMl === 0) return;
+    applyWaterTap({ id: newWaterTapId(), date, time, deltaMl });
+  };
+
+  const handleRemoveWater = (tap: WaterTap) => {
+    const queued = loadPendingSync().find((x) => x.type === 'water' && x.payload.id === tap.id);
+    if (!queued) {
+      // Already uploaded: cancel it with an opposite entry.
+      applyWaterTap({ ...tap, id: newWaterTapId(), deltaMl: -tap.deltaMl, undoOf: tap.id });
+      return;
+    }
+    setPendingSync(removePendingSync([queued.id]));
     setWaterEntries((prev) =>
-      [entry, ...prev.filter((w) => w.date !== entry.date)].sort((a, b) => b.date.localeCompare(a.date)),
+      prev.map((w) =>
+        w.date === tap.date
+          ? {
+              ...w,
+              totalMl: Math.max(0, w.totalMl - tap.deltaMl),
+              taps: w.taps?.filter((t) => t.id !== tap.id),
+            }
+          : w,
+      ),
     );
-    setPendingSync(enqueuePendingSync('water', { ...entry, deltaMl: totalMl - currentMl }));
   };
 
   const handleAddStrengthSets = (newSets: StrengthSetEntry[]) => {
@@ -455,6 +488,7 @@ export function App() {
               latestWeightKg={latestWeightKg}
               onAddDiet={handleAddDiet}
               onAddWater={handleAddWater}
+              onRemoveWater={handleRemoveWater}
               onRefresh={() => {
                 handleSyncPull().catch(() => {});
               }}

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SheetData, isAlreadyInSheet, mergeWater, mergePendingIntoPulled } from '../services/pendingMerge';
+import { SheetData, isAlreadyInSheet, listWaterTaps, mergeWater, mergePendingIntoPulled } from '../services/pendingMerge';
 import { parseDietRows, parseWaterRows } from '../services/googleSheets';
 import {
   BodyMetricEntry,
@@ -54,9 +54,9 @@ describe('pending records and pulls', () => {
     expect(merged.diet).toHaveLength(1);
   });
 
-  const tap = (id: string, deltaMl: number, totalMl = deltaMl): PendingSyncItem => ({
-    ...pend('water', { id: '2026-05-20', date: '2026-05-20', totalMl, deltaMl }),
-    id,
+  const tap = (id: string, deltaMl: number, time = '08:00', undoOf?: string): PendingSyncItem => ({
+    ...pend('water', { id, date: '2026-05-20', time, deltaMl, undoOf }),
+    id: `q_${id}`,
   });
 
   it('adds water taps to the sheet total instead of overwriting it', () => {
@@ -75,8 +75,9 @@ describe('pending records and pulls', () => {
     const sheet = {
       ...empty,
       water: parseWaterRows([
-        ['2026-05-20', '1800', '', 'a,b'],
-        ['2026-05-20', '2000', '', 'c'],
+        ['2026-05-20', '1500'],
+        ['2026-05-20', '1800', '', 'a', '8:05', '300', ''],
+        ['2026-05-20', '2000', '', 'b', '9:30', '200', ''],
       ]),
     };
     expect(isAlreadyInSheet(tap('a', 300), sheet)).toBe(true);
@@ -84,6 +85,21 @@ describe('pending records and pulls', () => {
     expect(mergePendingIntoPulled(sheet, [tap('b', 300), tap('d', 250)]).water[0].totalMl).toBe(
       2250,
     );
+  });
+
+  it('lists drinks by time, hides deleted ones and keeps the untimed rest', () => {
+    const [day] = mergeWater(
+      parseWaterRows([
+        ['2026-05-20', '1500'],
+        ['2026-05-20', '1800', '', 'a', '14:05', '300', ''],
+        ['2026-05-20', '2000', '', 'b', '9:30', '200', ''],
+      ]),
+      [tap('c', 250, '11:00'), tap('u', -300, '14:05', 'a')],
+    );
+    const { taps, otherMl } = listWaterTaps(day);
+    expect(day.totalMl).toBe(1950);
+    expect(taps.map((t) => [t.time, t.deltaMl])).toEqual([['09:30', 200], ['11:00', 250]]);
+    expect(otherMl).toBe(1500);
   });
 
   it('recognises an already uploaded weigh-in but not a corrected one', () => {

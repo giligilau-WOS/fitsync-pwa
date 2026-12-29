@@ -33,7 +33,15 @@ export const DIET_HEADERS = [
 
 export const MEAL_TYPES: MealType[] = ['早餐', '午餐', '晚餐', '點心', '飲料', '宵夜'];
 
-export const WATER_HEADERS = ['date', 'total_ml', 'notes', 'sync_ids'] as const;
+export const WATER_HEADERS = [
+  'date',
+  'total_ml',
+  'notes',
+  'entry_id',
+  'time',
+  'amount_ml',
+  'undo_of',
+] as const;
 
 export const OKOK_HEADERS = [
   '日期',
@@ -217,14 +225,29 @@ export interface WaterEntry {
   date: string; // YYYY-MM-DD
   totalMl: number;
   notes?: string;
-  deltaMl?: number; // pending items only: how much this tap added or removed
-  syncIds?: string[]; // sheet data only: pending items already included in the sheet
+  taps?: WaterTap[]; // individual drinks; older days only have a total
+}
+
+/** One drink (or correction). Deleting an uploaded one adds a tap that points to it. */
+export interface WaterTap {
+  id: string;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm, '' when unknown
+  deltaMl: number;
+  undoOf?: string;
 }
 
 export interface PendingSyncItem {
   id: string;
   type: 'body' | 'cardio' | 'strength' | 'diet' | 'water';
-  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry | DietEntry | WaterEntry;
+  // Water is queued per tap; WaterEntry is a day total queued by older versions.
+  payload:
+    | BodyMetricEntry
+    | CardioEntry
+    | StrengthSetEntry
+    | DietEntry
+    | WaterEntry
+    | WaterTap;
   createdAt: string;
 }
 
@@ -248,6 +271,12 @@ export function normalizeDate(raw: string): string {
   const m = cleaned.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (!m) return cleaned;
   return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+}
+
+/** Pad H:mm / HH:mm:ss to HH:mm; '' when it is not a time. */
+export function normalizeTime(raw: string): string {
+  const m = raw.trim().match(/^(\d{1,2}):(\d{2})/);
+  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
 }
 
 export function toDisplayDate(iso: string): string {

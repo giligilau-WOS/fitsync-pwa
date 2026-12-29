@@ -143,7 +143,7 @@ export function savePendingSync(items: PendingSyncItem[]): void {
 
 export function enqueuePendingSync(
   type: 'body' | 'cardio' | 'strength' | 'diet' | 'water',
-  payload: BodyMetricEntry | CardioEntry | StrengthSetEntry | DietEntry | WaterEntry,
+  payload: PendingSyncItem['payload'],
 ): PendingSyncItem[] {
   const current = loadPendingSync();
   // A corrected weigh-in replaces the queued one. Water stays one item per tap.

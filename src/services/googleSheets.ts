@@ -14,9 +14,11 @@ import {
   StrengthSetEntry,
   WATER_HEADERS,
   WaterEntry,
+  WaterTap,
   WorkoutScene,
   bodyMetricToOkokRow,
   normalizeDate,
+  normalizeTime,
   parseNumber,
   parseOkokRow,
 } from '../types/fitness';
@@ -189,16 +191,22 @@ export function parseWaterRows(rows: string[][]): WaterEntry[] {
     const rawDate = (r[0] || '').trim();
     if (!/^\d{4}[/-]\d{1,2}[/-]\d{1,2}/.test(rawDate)) continue;
     const date = normalizeDate(rawDate);
-    const syncIds = [
-      ...(byDate.get(date)?.syncIds ?? []),
-      ...(r[3] || '').split(',').filter(Boolean),
-    ];
+    const taps = byDate.get(date)?.taps ?? [];
+    if (r[3]) {
+      taps.push({
+        id: r[3],
+        date,
+        time: normalizeTime(r[4] || ''),
+        deltaMl: Math.round(parseNumber(r[5])),
+        undoOf: r[6] || undefined,
+      });
+    }
     byDate.set(date, {
       id: date,
       date,
       totalMl: Math.max(0, Math.round(parseNumber(r[1]))),
       notes: r[2] || undefined,
-      syncIds: syncIds.length > 0 ? syncIds : undefined,
+      taps: taps.length > 0 ? taps : undefined,
     });
   }
   return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
@@ -248,7 +256,7 @@ export async function pullAllFromGoogleSheets(
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Cardio_Log!A2:N`, token),
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Strength_Log!A2:R`, token),
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Diet_Log!A2:P`, token),
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A2:D`, token),
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A2:G`, token),
   ]);
 
   const bodyMetrics: BodyMetricEntry[] = [];
@@ -532,18 +540,34 @@ export async function appendDietRow(
   );
 }
 
-export async function appendWaterRow(
+/** Each row carries the day's running total; `tap` is missing for day totals from older versions. */
+export async function appendWaterRows(
   spreadsheetId: string,
   token: string,
-  entry: WaterEntry,
+  rows: { date: string; totalMl: number; notes?: string; tap?: WaterTap }[],
 ): Promise<void> {
-  const row = [entry.date, entry.totalMl, entry.notes ?? '', (entry.syncIds ?? []).join(',')];
+  // Sheets created by older versions only have the first three headers.
   await sheetsFetch(
-    `${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A:D:append?valueInputOption=USER_ENTERED`,
+    `${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A1:G1?valueInputOption=USER_ENTERED`,
+    token,
+    { method: 'PUT', body: JSON.stringify({ values: [WATER_HEADERS] }) },
+  );
+  await sheetsFetch(
+    `${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A:G:append?valueInputOption=USER_ENTERED`,
     token,
     {
       method: 'POST',
-      body: JSON.stringify({ values: [row] }),
+      body: JSON.stringify({
+        values: rows.map(({ date, totalMl, notes, tap }) => [
+          date,
+          totalMl,
+          notes ?? '',
+          tap?.id ?? '',
+          tap?.time ?? '',
+          tap?.deltaMl ?? '',
+          tap?.undoOf ?? '',
+        ]),
+      }),
     },
   );
 }

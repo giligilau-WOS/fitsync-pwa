@@ -7,6 +7,11 @@ export function localDateString(d: Date = new Date()): string {
   return `${d.getFullYear()}-${month}-${day}`;
 }
 
+/** HH:mm in the device's own time zone. */
+export function localTimeString(d: Date = new Date()): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 /** Today's local date, refreshed when the app is reopened or midnight passes. */
 export function useToday(): string {
   const [today, setToday] = useState(() => localDateString());

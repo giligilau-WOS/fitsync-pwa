@@ -16,6 +16,7 @@ import {
   StrengthSetEntry,
   WaterEntry,
 } from '../types/fitness';
+import { isWaterTap } from '../services/pendingMerge';
 import { preloadGoogleLogin } from '../services/googleSheets';
 import { exportAllDataAsJson } from '../services/localStore';
 import { localDateString } from '../utils/localDate';
@@ -26,9 +27,10 @@ function describePending(item: PendingSyncItem): string {
   const { date } = item.payload;
   switch (item.type) {
     case 'water': {
-      const { deltaMl, totalMl } = item.payload as WaterEntry;
-      const amount = deltaMl === undefined ? totalMl : `${deltaMl > 0 ? '+' : ''}${deltaMl}`;
-      return `${date} 飲水 ${amount} ml`;
+      const w = item.payload;
+      if (!isWaterTap(w)) return `${date} 飲水 ${(w as WaterEntry).totalMl} ml`;
+      if (w.undoOf) return `${date} 刪除飲水 ${w.time} ${-w.deltaMl} ml`;
+      return `${date} ${w.time} 飲水 ${w.deltaMl} ml`;
     }
     case 'body':
       return `${date} 體重 ${(item.payload as BodyMetricEntry).weightKg} kg`;

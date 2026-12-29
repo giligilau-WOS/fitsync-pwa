@@ -1,13 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Droplets, Plus, RefreshCw, Utensils } from 'lucide-react';
+import { CheckCircle2, Droplets, Plus, RefreshCw, Trash2, Utensils } from 'lucide-react';
 import {
   DietConfidence,
   DietEntry,
   MEAL_TYPES,
   MealType,
   WaterEntry,
+  WaterTap,
 } from '../types/fitness';
-import { useDateFollowingToday } from '../utils/localDate';
+import { listWaterTaps } from '../services/pendingMerge';
+import { localTimeString, useDateFollowingToday } from '../utils/localDate';
 
 interface DietPageProps {
   dietEntries: DietEntry[];
@@ -16,7 +18,8 @@ interface DietPageProps {
   dailyProteinGoalG: number;
   latestWeightKg: number;
   onAddDiet: (entry: DietEntry) => void;
-  onAddWater: (date: string, deltaMl: number) => void;
+  onAddWater: (date: string, time: string, ml: number) => void;
+  onRemoveWater: (tap: WaterTap) => void;
   onRefresh: () => void;
   isSyncing?: boolean;
 }
@@ -35,6 +38,7 @@ export const DietPage: React.FC<DietPageProps> = ({
   latestWeightKg,
   onAddDiet,
   onAddWater,
+  onRemoveWater,
   onRefresh,
   isSyncing = false,
 }) => {
@@ -46,6 +50,7 @@ export const DietPage: React.FC<DietPageProps> = ({
     return [...set].sort((a, b) => b.localeCompare(a));
   }, [dietEntries, today, selectedDate]);
 
+  const [waterTime, setWaterTime] = useState(''); // '' = now
   const [showForm, setShowForm] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -243,7 +248,18 @@ export const DietPage: React.FC<DietPageProps> = ({
 
       {/* Quick Water Intake Card */}
       {(() => {
-        const currentWater = waterEntries.find((w) => w.date === selectedDate)?.totalMl || 0;
+        const waterDay = waterEntries.find((w) => w.date === selectedDate);
+        const currentWater = waterDay?.totalMl || 0;
+        const { taps, otherMl } = listWaterTaps(waterDay);
+        const addWater = (ml: number) => {
+          const now = selectedDate === today ? localTimeString() : '';
+          onAddWater(selectedDate, waterTime || now, ml);
+          setWaterTime('');
+        };
+        const removeWater = (tap: WaterTap) => {
+          const label = `${tap.time} ${tap.deltaMl} ml`.trim();
+          if (window.confirm(`刪除這筆飲水「${label}」？`)) onRemoveWater(tap);
+        };
         const waterGoalMl = latestWeightKg > 0 ? Math.round((latestWeightKg * 30) / 100) * 100 : 2500;
         const waterPct = Math.min(100, Math.round((currentWater / waterGoalMl) * 100));
 
@@ -287,13 +303,57 @@ export const DietPage: React.FC<DietPageProps> = ({
                 <button
                   key={btn.label}
                   type="button"
-                  onClick={() => onAddWater(selectedDate, btn.delta)}
+                  onClick={() => addWater(btn.delta)}
                   className={`rounded-xl py-2.5 text-xs font-bold transition active:scale-95 ${btn.style}`}
                 >
                   {btn.label}
                 </button>
               ))}
             </div>
+
+            <label className="flex items-center justify-between gap-3 text-xs text-slate-400">
+              <span>
+                喝水時間
+                <span className="ml-1 text-slate-500">
+                  {selectedDate === today ? '（不填就是現在）' : '（選填）'}
+                </span>
+              </span>
+              <input
+                type="time"
+                value={waterTime}
+                onChange={(e) => setWaterTime(e.target.value)}
+                className="h-10 w-32 rounded-xl bg-elevated px-3 text-base text-white"
+              />
+            </label>
+
+            {(taps.length > 0 || otherMl !== 0) && (
+              <ul className="divide-y divide-borderSubtle border-t border-borderSubtle">
+                {taps.map((tap) => (
+                  <li key={tap.id} className="flex items-center gap-3 text-sm">
+                    <span className="w-14 tabular-nums text-slate-400">{tap.time || '--:--'}</span>
+                    <span className="flex-1 font-semibold text-slate-100">
+                      {tap.deltaMl.toLocaleString()} ml
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeWater(tap)}
+                      aria-label={`刪除 ${tap.time} ${tap.deltaMl} ml`}
+                      className="-mr-2 flex h-11 w-11 items-center justify-center text-slate-500 hover:text-alert"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </li>
+                ))}
+                {otherMl !== 0 && (
+                  <li className="flex h-11 items-center gap-3 text-sm">
+                    <span className="w-14 text-slate-500">--:--</span>
+                    <span className="text-slate-400">
+                      {otherMl.toLocaleString()} ml（{otherMl > 0 ? '沒有記錄時間' : '其他調整'}）
+                    </span>
+                  </li>
+                )}
+              </ul>
+            )}
           </div>
         );
       })()}
