@@ -33,7 +33,7 @@ export const DIET_HEADERS = [
 
 export const MEAL_TYPES: MealType[] = ['早餐', '午餐', '晚餐', '點心', '飲料', '宵夜'];
 
-export const WATER_HEADERS = ['date', 'total_ml', 'notes'] as const;
+export const WATER_HEADERS = ['date', 'total_ml', 'notes', 'sync_ids'] as const;
 
 export const OKOK_HEADERS = [
   '日期',
@@ -217,6 +217,8 @@ export interface WaterEntry {
   date: string; // YYYY-MM-DD
   totalMl: number;
   notes?: string;
+  deltaMl?: number; // pending items only: how much this tap added or removed
+  syncIds?: string[]; // sheet data only: pending items already included in the sheet
 }
 
 export interface PendingSyncItem {

@@ -16,7 +16,7 @@ interface DietPageProps {
   dailyProteinGoalG: number;
   latestWeightKg: number;
   onAddDiet: (entry: DietEntry) => void;
-  onUpdateWater: (entry: WaterEntry) => void;
+  onAddWater: (date: string, deltaMl: number) => void;
   onRefresh: () => void;
   isSyncing?: boolean;
 }
@@ -34,7 +34,7 @@ export const DietPage: React.FC<DietPageProps> = ({
   dailyProteinGoalG,
   latestWeightKg,
   onAddDiet,
-  onUpdateWater,
+  onAddWater,
   onRefresh,
   isSyncing = false,
 }) => {
@@ -246,10 +246,6 @@ export const DietPage: React.FC<DietPageProps> = ({
         const currentWater = waterEntries.find((w) => w.date === selectedDate)?.totalMl || 0;
         const waterGoalMl = latestWeightKg > 0 ? Math.round((latestWeightKg * 30) / 100) * 100 : 2500;
         const waterPct = Math.min(100, Math.round((currentWater / waterGoalMl) * 100));
-        const adjustWater = (delta: number) => {
-          const nextMl = Math.max(0, currentWater + delta);
-          onUpdateWater({ id: selectedDate, date: selectedDate, totalMl: nextMl });
-        };
 
         return (
           <div className="rounded-2xl border border-cyan-500/30 bg-surface p-4 space-y-3">
@@ -291,7 +287,7 @@ export const DietPage: React.FC<DietPageProps> = ({
                 <button
                   key={btn.label}
                   type="button"
-                  onClick={() => adjustWater(btn.delta)}
+                  onClick={() => onAddWater(selectedDate, btn.delta)}
                   className={`rounded-xl py-2.5 text-xs font-bold transition active:scale-95 ${btn.style}`}
                 >
                   {btn.label}

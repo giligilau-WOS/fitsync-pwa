@@ -146,14 +146,14 @@ export function enqueuePendingSync(
   payload: BodyMetricEntry | CardioEntry | StrengthSetEntry | DietEntry | WaterEntry,
 ): PendingSyncItem[] {
   const current = loadPendingSync();
-  // Water (per date) and body (per date + time) are replaced, so only the latest value syncs
+  // A corrected weigh-in replaces the queued one. Water stays one item per tap.
   const filtered =
-    type === 'water' || type === 'body'
-      ? current.filter((item) => !(item.type === type && item.payload.id === payload.id))
+    type === 'body'
+      ? current.filter((item) => !(item.type === 'body' && item.payload.id === payload.id))
       : current;
   const next: PendingSyncItem[] = [
     ...filtered,
-    { id: `${type}_${payload.id}_${Date.now()}`, type, payload, createdAt: new Date().toISOString() },
+    { id: `${type}_${payload.id}_${Date.now()}${Math.random().toString(36).slice(2, 6)}`, type, payload, createdAt: new Date().toISOString() },
   ];
   savePendingSync(next);
   return next;

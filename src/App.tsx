@@ -54,7 +54,7 @@ import {
   pullAllFromPublicCsv,
   requestGoogleAccessToken,
 } from './services/googleSheets';
-import { bodyKey, isAlreadyInSheet, mergePendingIntoPulled } from './services/pendingMerge';
+import { bodyKey, isAlreadyInSheet, mergePendingIntoPulled, mergeWater } from './services/pendingMerge';
 import { DashboardPage } from './pages/DashboardPage';
 import { WorkoutPage } from './pages/WorkoutPage';
 import { ScaleAndScanPage } from './pages/ScaleAndScanPage';
@@ -195,6 +195,14 @@ export function App() {
     markUploaded(items.filter((x) => isAlreadyInSheet(x, sheet)));
     const todo = items.filter((x) => !isAlreadyInSheet(x, sheet));
 
+    // Show the sheet's water totals, which may include other devices, plus what is still queued.
+    setWaterEntries(
+      mergeWater(
+        sheet.water,
+        todo.filter((x) => x.type === 'water'),
+      ),
+    );
+
     // Drop each item from the queue as soon as it is written, so a retry never repeats it.
     const body = todo.filter((x) => x.type === 'body');
     if (body.length > 0) {
@@ -206,12 +214,27 @@ export function App() {
         await appendCardioRow(sid, token, item.payload as CardioEntry);
       } else if (item.type === 'diet') {
         await appendDietRow(sid, token, item.payload as DietEntry);
-      } else if (item.type === 'water') {
-        await appendWaterRow(sid, token, item.payload as WaterEntry);
       } else {
         continue;
       }
       markUploaded([item]);
+    }
+    const water = todo.filter((x) => x.type === 'water');
+    for (const date of new Set(water.map((x) => x.payload.date))) {
+      const taps = water.filter((x) => x.payload.date === date);
+      const written = mergeWater(
+        sheet.water.filter((w) => w.date === date),
+        taps,
+      )[0];
+      await appendWaterRow(sid, token, written);
+      markUploaded(taps);
+      const later = loadPendingSync().filter(
+        (x) => x.type === 'water' && x.payload.date === date,
+      );
+      setWaterEntries((prev) => [
+        ...mergeWater([written], later),
+        ...prev.filter((w) => w.date !== date),
+      ]);
     }
     const strength = todo.filter((x) => x.type === 'strength');
     if (strength.length > 0) {
@@ -255,11 +278,16 @@ export function App() {
     setPendingSync(enqueuePendingSync('diet', entry));
   };
 
-  const handleUpdateWater = (entry: WaterEntry) => {
+  const handleAddWater = (date: string, deltaMl: number) => {
+    const current = waterEntries.find((w) => w.date === date);
+    const currentMl = current?.totalMl ?? 0;
+    const totalMl = Math.max(0, currentMl + deltaMl);
+    if (totalMl === currentMl) return;
+    const entry: WaterEntry = { id: date, date, totalMl, notes: current?.notes };
     setWaterEntries((prev) =>
       [entry, ...prev.filter((w) => w.date !== entry.date)].sort((a, b) => b.date.localeCompare(a.date)),
     );
-    setPendingSync(enqueuePendingSync('water', entry));
+    setPendingSync(enqueuePendingSync('water', { ...entry, deltaMl: totalMl - currentMl }));
   };
 
   const handleAddStrengthSets = (newSets: StrengthSetEntry[]) => {
@@ -426,7 +454,7 @@ export function App() {
               dailyProteinGoalG={settings.dailyProteinGoalG}
               latestWeightKg={latestWeightKg}
               onAddDiet={handleAddDiet}
-              onUpdateWater={handleUpdateWater}
+              onAddWater={handleAddWater}
               onRefresh={() => {
                 handleSyncPull().catch(() => {});
               }}

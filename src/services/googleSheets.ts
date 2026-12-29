@@ -189,11 +189,16 @@ export function parseWaterRows(rows: string[][]): WaterEntry[] {
     const rawDate = (r[0] || '').trim();
     if (!/^\d{4}[/-]\d{1,2}[/-]\d{1,2}/.test(rawDate)) continue;
     const date = normalizeDate(rawDate);
+    const syncIds = [
+      ...(byDate.get(date)?.syncIds ?? []),
+      ...(r[3] || '').split(',').filter(Boolean),
+    ];
     byDate.set(date, {
       id: date,
       date,
       totalMl: Math.max(0, Math.round(parseNumber(r[1]))),
       notes: r[2] || undefined,
+      syncIds: syncIds.length > 0 ? syncIds : undefined,
     });
   }
   return [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
@@ -243,7 +248,7 @@ export async function pullAllFromGoogleSheets(
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Cardio_Log!A2:N`, token),
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Strength_Log!A2:R`, token),
     sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Diet_Log!A2:P`, token),
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A2:C`, token),
+    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A2:D`, token),
   ]);
 
   const bodyMetrics: BodyMetricEntry[] = [];
@@ -532,9 +537,9 @@ export async function appendWaterRow(
   token: string,
   entry: WaterEntry,
 ): Promise<void> {
-  const row = [entry.date, entry.totalMl, entry.notes ?? ''];
+  const row = [entry.date, entry.totalMl, entry.notes ?? '', (entry.syncIds ?? []).join(',')];
   await sheetsFetch(
-    `${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A:C:append?valueInputOption=USER_ENTERED`,
+    `${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A:D:append?valueInputOption=USER_ENTERED`,
     token,
     {
       method: 'POST',

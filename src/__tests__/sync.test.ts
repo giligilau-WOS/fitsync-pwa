@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SheetData, isAlreadyInSheet, mergePendingIntoPulled } from '../services/pendingMerge';
+import { SheetData, isAlreadyInSheet, mergeWater, mergePendingIntoPulled } from '../services/pendingMerge';
 import { parseDietRows, parseWaterRows } from '../services/googleSheets';
 import {
   BodyMetricEntry,
@@ -49,8 +49,41 @@ describe('pending records and pulls', () => {
       { ...empty, water: [{ ...water, totalMl: 500 }] },
       [pend('water', water), pend('diet', { id: 'd1', date: '2026-05-20', time: '08:00' })],
     );
-    expect(merged.water).toEqual([water]);
+    expect(merged.water).toHaveLength(1);
+    expect(merged.water[0]).toMatchObject(water);
     expect(merged.diet).toHaveLength(1);
+  });
+
+  const tap = (id: string, deltaMl: number, totalMl = deltaMl): PendingSyncItem => ({
+    ...pend('water', { id: '2026-05-20', date: '2026-05-20', totalMl, deltaMl }),
+    id,
+  });
+
+  it('adds water taps to the sheet total instead of overwriting it', () => {
+    // This device had not seen the 1500 ml yet, so it believes the total is 300.
+    const sheet = parseWaterRows([['2026-05-20', '1500']]);
+    expect(mergeWater(sheet, [tap('a', 300)])[0].totalMl).toBe(1800);
+    const merged = mergePendingIntoPulled({ ...empty, water: sheet }, [
+      tap('a', 300),
+      tap('a', 300),
+      tap('b', -100),
+    ]);
+    expect(merged.water[0].totalMl).toBe(1700);
+  });
+
+  it('does not count a tap again once the sheet includes it', () => {
+    const sheet = {
+      ...empty,
+      water: parseWaterRows([
+        ['2026-05-20', '1800', '', 'a,b'],
+        ['2026-05-20', '2000', '', 'c'],
+      ]),
+    };
+    expect(isAlreadyInSheet(tap('a', 300), sheet)).toBe(true);
+    expect(isAlreadyInSheet(tap('d', 300), sheet)).toBe(false);
+    expect(mergePendingIntoPulled(sheet, [tap('b', 300), tap('d', 250)]).water[0].totalMl).toBe(
+      2250,
+    );
   });
 
   it('recognises an already uploaded weigh-in but not a corrected one', () => {

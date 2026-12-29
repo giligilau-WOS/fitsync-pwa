@@ -25,8 +25,11 @@ const MAX_PENDING_SHOWN = 20;
 function describePending(item: PendingSyncItem): string {
   const { date } = item.payload;
   switch (item.type) {
-    case 'water':
-      return `${date} 飲水 ${(item.payload as WaterEntry).totalMl} ml`;
+    case 'water': {
+      const { deltaMl, totalMl } = item.payload as WaterEntry;
+      const amount = deltaMl === undefined ? totalMl : `${deltaMl > 0 ? '+' : ''}${deltaMl}`;
+      return `${date} 飲水 ${amount} ml`;
+    }
     case 'body':
       return `${date} 體重 ${(item.payload as BodyMetricEntry).weightKg} kg`;
     case 'diet':
