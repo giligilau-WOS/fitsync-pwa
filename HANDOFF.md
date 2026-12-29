@@ -69,8 +69,9 @@ npm ci && npm test && npm run build
 - 進食視窗不計今天，也不計只有一個用餐時間的日子。
 - 備份可匯入（`src/services/backup.ts`），只補這台沒有的紀錄。
 - 今日總覽顯示今天的熱量、蛋白質、飲水。
+- 設定視窗在 iPhone 上可以拉到最底：標題固定、只捲動內容，並避開底部橫條（`sheet-max-h`、`sheet-scroll`）。
 - 組間休息改存結束時間，切換分頁不會歸零。
-- `UpdateBanner` 負責換新版：剛開啟時自動重新載入，使用中則顯示「立即更新」。設定最下方有版本時間。不要改成 `registerType: 'prompt'`，舊版 app 不會送出更新指令，會卡在舊版。
+- `UpdateBanner` 負責換新版：剛開啟時自動重新載入，使用中則顯示「立即更新」。版本時間顯示在設定標題下方。更早的版本不會自己重新載入，由 `public/sw-replace-old-app.js` 在接手時幫它們重新載入。不要改成 `registerType: 'prompt'`，舊版 app 不會送出更新指令，會卡在舊版。
 
 ## 還沒修的項目
 

@@ -90,6 +90,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (isOpen && canUpload) preloadGoogleLogin();
   }, [isOpen, canUpload]);
 
+  // Keep the page behind from scrolling instead of the dialog.
+  useEffect(() => {
+    if (!isOpen) return;
+    const { overflow } = document.body.style;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = overflow;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const handleDiscard = (item: PendingSyncItem) => {
@@ -173,20 +183,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4">
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-borderSubtle bg-surface p-5 shadow-2xl sm:rounded-3xl">
-        <div className="mb-4 flex items-center justify-between">
+      <div className="sheet-max-h flex w-full max-w-lg flex-col rounded-t-3xl border border-borderSubtle bg-surface shadow-2xl sm:rounded-3xl">
+        <div className="flex shrink-0 items-center justify-between p-5 pb-4">
           <div>
             <h2 className="text-lg font-bold text-white">同步與目標設定</h2>
             <p className="text-xs text-slate-400">設定僅保存於此裝置瀏覽器，不經過任何第三方伺服器</p>
+            <p className="text-xs text-slate-400">版本 {__APP_VERSION__}</p>
           </div>
           <button
             onClick={onClose}
-            className="rounded-xl bg-elevated p-2 text-slate-400 hover:text-white"
+            aria-label="關閉設定"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-elevated text-slate-400 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
+        <div className="sheet-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5">
         <div className="space-y-4">
           {/* Google Sheets */}
           <div className="rounded-2xl border border-borderSubtle bg-canvas/50 p-4 space-y-3">
@@ -396,7 +409,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               儲存設定
             </button>
           </div>
-          <p className="text-center text-[11px] text-slate-500">版本 {__APP_VERSION__}</p>
+        </div>
         </div>
       </div>
     </div>

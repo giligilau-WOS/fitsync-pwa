@@ -866,7 +866,7 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
       {/* Custom Exercise Modal */}
       {showCustomModal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4">
-          <div className="w-full max-w-md rounded-t-3xl border border-borderSubtle bg-surface p-5 space-y-4 sm:rounded-3xl">
+          <div className="sheet-max-h sheet-scroll w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border border-borderSubtle bg-surface px-5 pt-5 space-y-4 sm:rounded-3xl">
             <h3 className="text-base font-bold text-white">新增自訂訓練動作</h3>
             <div>
               <label className="mb-1 block text-xs text-slate-400">動作名稱</label>

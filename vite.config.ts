@@ -40,6 +40,8 @@ export default defineConfig({
       workbox: {
         skipWaiting: true,
         clientsClaim: true,
+        importScripts: ['sw-replace-old-app.js'],
+        globIgnores: ['sw-replace-old-app.js'],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
       },
     }),

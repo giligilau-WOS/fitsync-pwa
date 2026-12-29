@@ -33,3 +33,13 @@
 .safe-pt {
   padding-top: max(env(safe-area-inset-top, 0px), 8px);
 }
+
+/* Bottom sheet: fits the visible screen, and its last row clears the iPhone home indicator. */
+.sheet-max-h {
+  max-height: 88vh;
+  max-height: 88dvh;
+}
+.sheet-scroll {
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
+}
