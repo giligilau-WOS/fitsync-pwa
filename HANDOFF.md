@@ -38,7 +38,7 @@ npm ci && npm test && npm run build
 
 - **趨勢線：** TDEE、每週速率、減脂比例和達標日改用 `src/utils/trend.ts` 的 `computeTrend()`（近 30 天，Theil–Sen 中位數斜率），單日水分波動幾乎不影響。不要改回頭尾兩天相減。
 - **TDEE 的取用期間：** 飲食和有氧只算第一次量體重當天到最後一次量體重的前一天，因為當天早上的體重還沒反映當天吃的東西。需要跨 14 天、至少量 5 天、飲食 7 天。
-- **試算表日期：** 讀取時一律用 `normalizeDate()` 補零。
+- **試算表日期：** 讀取時一律用 `normalizeDate()` 補零，時間用 `normalizeTime()`（否則 `9:19` 會排在 `18:04` 後面）。
 - **近 7 天、恢復天數、ACWR：** 都從今天起算，不是最後一次運動或量體重的日期。
 
 新增的測試在 `src/__tests__/sync.test.ts` 和 `src/__tests__/trend.test.ts`。

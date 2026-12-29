@@ -7,6 +7,7 @@ import {
   MealType,
   WaterEntry,
   WaterTap,
+  normalizeTime,
 } from '../types/fitness';
 import { listWaterTaps } from '../services/pendingMerge';
 import { localTimeString, useDateFollowingToday } from '../utils/localDate';
@@ -68,7 +69,11 @@ export const DietPage: React.FC<DietPageProps> = ({
   const [notes, setNotes] = useState('');
 
   const dayEntries = useMemo(
-    () => dietEntries.filter((d) => d.date === selectedDate),
+    () =>
+      dietEntries
+        .filter((d) => d.date === selectedDate)
+        // Earliest first; records saved by older versions may hold unpadded times like 9:19.
+        .sort((a, b) => normalizeTime(a.time).localeCompare(normalizeTime(b.time))),
     [dietEntries, selectedDate],
   );
 

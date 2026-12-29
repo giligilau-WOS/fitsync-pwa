@@ -42,6 +42,13 @@ describe('sheet dates', () => {
   });
 });
 
+describe('sheet times', () => {
+  it('pads hours so meals sort by time', () => {
+    const rows = ['9:19', '18:04', '12:01'].map((t) => [t, '2026-05-20', t, '點心', 'x', '', '1']);
+    expect(parseDietRows(rows).map((d) => d.time)).toEqual(['18:04', '12:01', '09:19']);
+  });
+});
+
 describe('pending records and pulls', () => {
   it('keeps records that are not uploaded yet', () => {
     const water = { id: '2026-05-20', date: '2026-05-20', totalMl: 1700 };

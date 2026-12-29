@@ -218,7 +218,7 @@ export function parseDietRows(rows: string[][]): DietEntry[] {
     .map((r) => ({
       id: r[0] || `d_${r[1]}_${r[2]}`,
       date: normalizeDate(r[1] || ''),
-      time: r[2] || '12:00',
+      time: normalizeTime(r[2] || '') || '12:00',
       mealType: (r[3] as MealType) || '午餐',
       foodName: r[4] || '',
       portionNote: r[5] || undefined,
@@ -270,7 +270,7 @@ export async function pullAllFromGoogleSheets(
     .map((r: string[]) => ({
       id: r[0] || `c_${r[1]}_${r[2]}`,
       date: normalizeDate(r[1] || ''),
-      time: r[2] || '00:00',
+      time: normalizeTime(r[2] || '') || '00:00',
       activityType: (r[3] as CardioActivityType) || '其他',
       durationMin: parseNumber(r[4]),
       activeKcal: parseNumber(r[5]),
@@ -411,7 +411,7 @@ export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<{
     .map((r) => ({
       id: r[0] || `c_${r[1]}_${r[2]}`,
       date: normalizeDate(r[1] || ''),
-      time: r[2] || '00:00',
+      time: normalizeTime(r[2] || '') || '00:00',
       activityType: (r[3] as CardioActivityType) || '其他',
       durationMin: parseNumber(r[4]),
       activeKcal: parseNumber(r[5]),
