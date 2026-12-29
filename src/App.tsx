@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Cloud,
@@ -259,6 +259,35 @@ export function App() {
     }
     handleSaveSettings({ ...loadSettings(), lastSyncedAt: new Date().toISOString() });
   };
+
+  const autoPushInFlightRef = useRef(false);
+
+  // Automatically push queued changes 1.5s after editing/tapping when already signed in with Google OAuth.
+  useEffect(() => {
+    if (pendingSync.length === 0) return;
+    if (isSyncing || autoPushInFlightRef.current) return;
+    if (!settings.spreadsheetId.trim()) return;
+    if (!getCachedGoogleToken()) return;
+
+    const timer = setTimeout(async () => {
+      if (autoPushInFlightRef.current || loadPendingSync().length === 0) return;
+      autoPushInFlightRef.current = true;
+      const count = loadPendingSync().length;
+      try {
+        await handleSyncPushPending();
+        setSyncNotice({ kind: 'ok', text: `已自動同步 ${count} 筆紀錄至 Google Sheet` });
+        setTimeout(() => setSyncNotice(null), 3500);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '自動同步失敗，資料已暫存於本機';
+        setSyncNotice({ kind: 'err', text: msg });
+      } finally {
+        autoPushInFlightRef.current = false;
+      }
+    }, 1500);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSync, isSyncing, settings.spreadsheetId]);
 
   const handleDiscardPending = (id: string) => setPendingSync(removePendingSync([id]));
 
