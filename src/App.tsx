@@ -210,12 +210,22 @@ export function App() {
     }
   };
 
+  const lastPushRef = useRef<Promise<void>>(Promise.resolve());
+
   const handleSyncPushPending = async () => {
     // Read from storage: the settings dialog saves just before calling this.
     const { spreadsheetId, googleClientId } = loadSettings();
     const sid = spreadsheetId.trim();
     if (!sid) throw new Error('請先填入 Google 試算表 ID。');
     const token = await ensureToken(googleClientId);
+    // One upload at a time: automatic and manual uploads overlapping would write rows twice.
+    const push = lastPushRef.current.catch(() => {}).then(() => pushPending(sid, token));
+    lastPushRef.current = push;
+    return push;
+  };
+
+  const pushPending = async (sid: string, token: string) => {
+    if (loadPendingSync().length === 0) return;
     const markUploaded = (items: PendingSyncItem[]) =>
       setPendingSync(removePendingSync(items.map((x) => x.id)));
 
@@ -260,18 +270,15 @@ export function App() {
     handleSaveSettings({ ...loadSettings(), lastSyncedAt: new Date().toISOString() });
   };
 
-  const autoPushInFlightRef = useRef(false);
-
   // Automatically push queued changes 1.5s after editing/tapping when already signed in with Google OAuth.
   useEffect(() => {
     if (pendingSync.length === 0) return;
-    if (isSyncing || autoPushInFlightRef.current) return;
+    if (isSyncing) return;
     if (!settings.spreadsheetId.trim()) return;
     if (!getCachedGoogleToken()) return;
 
     const timer = setTimeout(async () => {
-      if (autoPushInFlightRef.current || loadPendingSync().length === 0) return;
-      autoPushInFlightRef.current = true;
+      if (loadPendingSync().length === 0) return;
       const count = loadPendingSync().length;
       try {
         await handleSyncPushPending();
@@ -280,8 +287,6 @@ export function App() {
       } catch (err) {
         const msg = err instanceof Error ? err.message : '自動同步失敗，資料已暫存於本機';
         setSyncNotice({ kind: 'err', text: msg });
-      } finally {
-        autoPushInFlightRef.current = false;
       }
     }, 1500);
 
