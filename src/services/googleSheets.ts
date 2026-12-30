@@ -31,7 +31,37 @@ import { SheetData, bodyKey } from './pendingMerge';
 const SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 
-let cachedToken: { value: string; expiresAt: number } | null = null;
+const TOKEN_KEY = 'fitsync_google_token_v1';
+
+interface Token {
+  value: string;
+  expiresAt: number;
+}
+
+function readToken(): Token | null {
+  try {
+    const token = JSON.parse(localStorage.getItem(TOKEN_KEY) ?? 'null') as Token | null;
+    return token?.value && Number.isFinite(token.expiresAt) ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Kept on the phone until it expires, an hour at most: iOS closes the app in the background, and
+ * without this every reopening would need a new sign-in.
+ */
+let cachedToken: Token | null = readToken();
+
+function rememberToken(token: Token | null): void {
+  cachedToken = token;
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, JSON.stringify(token));
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Storage is full or blocked; the token still works until the app is closed.
+  }
+}
 
 /** Call before the user taps upload: mobile browsers block the login popup if it opens late. */
 export function preloadGoogleLogin(): void {
@@ -98,17 +128,17 @@ export async function requestGoogleAccessToken(clientId: string): Promise<string
         }
         // Refresh a minute early so a token never expires mid-upload.
         const lifetimeSec = Number(resp.expires_in) || 3600;
-        cachedToken = {
+        rememberToken({
           value: resp.access_token,
           expiresAt: Date.now() + (lifetimeSec - 60) * 1000,
-        };
+        });
         resolve(resp.access_token);
       },
       error_callback: (err) => {
         reject(
           new Error(
             err.type === 'popup_failed_to_open'
-              ? 'Google 登入視窗被瀏覽器擋住。請允許彈出式視窗，或改用 Safari / Chrome 開啟網頁版再上傳。'
+              ? 'Google 登入視窗沒有打開，請再按一次。還是不行的話，請允許彈出式視窗，或改用 Safari / Chrome 開啟網頁版。'
               : err.type === 'popup_closed'
                 ? 'Google 登入視窗已關閉，尚未完成登入。請再按一次。'
                 : `Google 登入失敗${err.type ? `：${err.type}` : ''}`,
@@ -121,7 +151,7 @@ export async function requestGoogleAccessToken(clientId: string): Promise<string
 }
 
 export function getCachedGoogleToken(): string | null {
-  if (cachedToken && Date.now() >= cachedToken.expiresAt) cachedToken = null;
+  if (cachedToken && Date.now() >= cachedToken.expiresAt) rememberToken(null);
   return cachedToken?.value ?? null;
 }
 
@@ -136,10 +166,11 @@ async function sheetsFetch(url: string, token: string, init?: RequestInit) {
   });
   if (!res.ok) {
     if (res.status === 401) {
-      cachedToken = null;
+      rememberToken(null);
       throw new Error('Google 登入已過期，請再按一次重新登入。');
     }
     if (res.status === 403) {
+      rememberToken(null); // the next sign-in can then be with another account
       throw new Error('沒有這份試算表的編輯權限，請確認登入的 Google 帳號，且 Google Cloud 已啟用 Sheets API。');
     }
     if (res.status === 404) {

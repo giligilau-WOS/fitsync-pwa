@@ -172,17 +172,30 @@ export function App() {
   // Uploads and refreshes run one at a time: overlapping uploads would write rows twice, and a
   // refresh during an upload could not tell what the sheet is about to contain.
   const lastSyncRef = useRef<Promise<unknown>>(Promise.resolve());
-  const runExclusive = (job: () => Promise<void>): Promise<void> => {
+  const runExclusive = <T,>(job: () => Promise<T>): Promise<T> => {
     const run = lastSyncRef.current.catch(() => {}).then(job);
     lastSyncRef.current = run;
     return run;
+  };
+
+  /** Whether the sheet could be read by link, without signing in. Once it works it stays so. */
+  const linkRef = useRef({ sid: '', works: false });
+  const pullByLink = async (sid: string) => {
+    try {
+      const pulled = await pullAllFromPublicCsv(sid);
+      linkRef.current = { sid, works: true };
+      return pulled;
+    } catch (err) {
+      if (linkRef.current.sid !== sid) linkRef.current = { sid, works: false };
+      throw err;
+    }
   };
 
   /** Replace local records with the sheet's, keeping what is still waiting to be uploaded. */
   const pullSheet = async (sid: string, token: string | null) => {
     const pulled: SheetData & { missingTabs?: string[] } = token
       ? await pullAllFromGoogleSheets(sid, token)
-      : await pullAllFromPublicCsv(sid);
+      : await pullByLink(sid);
     // A missing tab says nothing about its records, so leave those alone.
     const missing = new Set(pulled.missingTabs ?? []);
     const pending = settlePendingSync(pulled, (x) => !missing.has(TAB_OF[x.type]));
@@ -203,10 +216,36 @@ export function App() {
     return missing;
   };
 
-  /** Asked for by the user: may open the Google sign-in window. Uploads first, then refreshes. */
-  const handleSyncNow = async () => {
-    const { spreadsheetId, googleClientId } = loadSettings();
-    const sid = spreadsheetId.trim();
+  /**
+   * Refresh asked for by the user. Reading by link needs no sign-in, so the Google window only
+   * opens to upload, or when the sheet is not shared by link.
+   */
+  const refreshForUser = async (sid: string, upload: boolean) => {
+    const { googleClientId } = loadSettings();
+    const canSignIn = googleClientId.trim() !== '';
+    const refresh = (token: string | null) =>
+      runExclusive(async () => {
+        if (token) await pushPending(sid, token);
+        return pullSheet(sid, token);
+      });
+    const signInAndRefresh = async () => refresh(await ensureToken(googleClientId));
+
+    // Browsers only allow the window right after the tap, so do not try the link first when it
+    // is already known to fail.
+    const { sid: triedSid, works } = linkRef.current;
+    if (canSignIn && (upload || (triedSid === sid && !works))) return signInAndRefresh();
+    const token = getCachedGoogleToken();
+    try {
+      return await refresh(token);
+    } catch (err) {
+      if (token || !canSignIn || !navigator.onLine || linkRef.current.works) throw err;
+      return signInAndRefresh();
+    }
+  };
+
+  /** `upload` signs in when needed, to send what is still waiting. */
+  const handleSyncNow = async (upload: boolean) => {
+    const sid = loadSettings().spreadsheetId.trim();
     if (!sid) {
       setSettingsOpen(true);
       return;
@@ -214,16 +253,12 @@ export function App() {
     setIsSyncing(true);
     setSyncError(null);
     try {
-      const token = googleClientId.trim() ? await ensureToken(googleClientId) : null;
-      await runExclusive(async () => {
-        if (token) await pushPending(sid, token);
-        const missing = await pullSheet(sid, token);
-        notify(
-          missing.size > 0
-            ? `已更新，但試算表缺少分頁：${[...missing].join('、')}`
-            : '已更新到最新',
-        );
-      });
+      const missing = await refreshForUser(sid, upload);
+      notify(
+        missing.size > 0
+          ? `已更新，但試算表缺少分頁：${[...missing].join('、')}`
+          : '已更新到最新',
+      );
     } catch (err) {
       setSyncError(errorText(err));
     } finally {
@@ -233,15 +268,11 @@ export function App() {
 
   /** From the settings dialog, which shows the result itself. */
   const handleSyncPull = async () => {
-    const { spreadsheetId, googleClientId } = loadSettings();
-    const sid = spreadsheetId.trim();
+    const sid = loadSettings().spreadsheetId.trim();
     if (!sid) throw new Error('請先填入 Google 試算表 ID。');
     setIsSyncing(true);
     try {
-      const token = googleClientId.trim() ? await ensureToken(googleClientId) : null;
-      await runExclusive(async () => {
-        await pullSheet(sid, token);
-      });
+      await refreshForUser(sid, false);
     } finally {
       setIsSyncing(false);
     }

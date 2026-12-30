@@ -39,7 +39,7 @@ import { SetSheet } from '../components/workout/SetSheet';
 export interface SyncStatus {
   busy: boolean;
   online: boolean;
-  /** Records waiting for the user to sign in to Google. */
+  /** Records waiting for the user to sign in to Google. Refreshing works without it. */
   needsLogin: boolean;
   /** Records that cannot be uploaded until a Client ID is filled in. */
   needsSetup: boolean;
@@ -55,7 +55,8 @@ interface TodayPageProps {
   records: Records;
   settings: AppSettings;
   sync: SyncStatus;
-  onSync: () => void;
+  /** Refreshes from the sheet. `upload` signs in to Google when needed, to send what is waiting. */
+  onSync: (upload: boolean) => void;
   onOpenSettings: () => void;
   onOpenData: () => void;
   /** Opens the workout screen for that day. */
@@ -386,7 +387,7 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
               <ChevronRight className="h-5 w-5" />
             </IconButton>
           )}
-          <SyncButton sync={sync} lastSyncedAt={settings.lastSyncedAt} onSync={props.onSync} />
+          <SyncButton sync={sync} lastSyncedAt={settings.lastSyncedAt} onSync={() => props.onSync(false)} />
         </div>
         <SyncNotice sync={sync} onSync={props.onSync} onOpenSettings={props.onOpenSettings} />
 
@@ -749,7 +750,7 @@ const SyncButton: React.FC<{ sync: SyncStatus; lastSyncedAt?: string; onSync: ()
   lastSyncedAt,
   onSync,
 }) => {
-  const attention = !sync.online ? '沒網路' : sync.needsLogin ? '要登入' : null;
+  const attention = sync.online ? null : '沒網路';
   const text = sync.busy ? '更新中' : (attention ?? (sync.stale ? '點這裡更新' : syncedText(lastSyncedAt)));
   return (
     <button
@@ -770,7 +771,7 @@ const SyncButton: React.FC<{ sync: SyncStatus; lastSyncedAt?: string; onSync: ()
 
 const SyncNotice: React.FC<{
   sync: SyncStatus;
-  onSync: () => void;
+  onSync: (upload: boolean) => void;
   onOpenSettings: () => void;
 }> = ({ sync, onSync, onOpenSettings }) => {
   const style =
@@ -781,7 +782,7 @@ const SyncNotice: React.FC<{
   if (sync.busy) return null;
   if (sync.error) {
     return (
-      <button onClick={onSync} className={`${style} min-h-[44px]`}>
+      <button onClick={() => onSync(sync.needsLogin)} className={`${style} min-h-[44px]`}>
         {sync.error}
         <span className="ml-auto shrink-0 pl-3 underline">再試一次</span>
       </button>
@@ -789,7 +790,7 @@ const SyncNotice: React.FC<{
   }
   if (sync.needsLogin) {
     return (
-      <button onClick={onSync} className={`${style} min-h-[44px]`}>
+      <button onClick={() => onSync(true)} className={`${style} min-h-[44px]`}>
         有 {sync.pending} 筆還沒上傳，點這裡登入
       </button>
     );

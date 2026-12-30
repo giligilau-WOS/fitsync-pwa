@@ -123,11 +123,21 @@ npm ci && npm test && npm run build
 - **已拿掉的舊頁面：** `CrossAnalysisPage`、`ScaleAndScanPage`、`DietPage`、`WorkoutPage`、`WorkoutHistory`。原本的功能都有新位置。
 - **肌群名稱：** `calculateEffectiveSets()` 會略過 app 不認得的肌群，不再出現 NaN。
 
+## 第九批：更新不用再登入
+
+- **使用者的回報：** 每次拉取都要再認證一次，太麻煩。
+- **原因：** 只要填了 Client ID，按「更新」就一定會要求登入，即使試算表用連結就能讀。登入也只存在記憶體，iOS 關掉 app 就沒了。
+- **更新（`src/App.tsx` 的 `refreshForUser()`）：** 先用連結讀取，不登入。只有兩種情況會跳登入：使用者按「還沒上傳，點這裡登入」，或試算表沒有開放連結讀取。
+  - 已知讀不到時，要直接開登入視窗，不要先試連結。瀏覽器只允許在點擊當下開視窗。
+  - 這次打開後曾經讀到過，之後讀取失敗就當作網路問題，不跳登入。
+- **登入（`src/services/googleSheets.ts` 的 `rememberToken()`）：** 記在這支手機的 `localStorage`，到期就刪。Google 回 401 或 403 時也會刪，下次可以換帳號。備份檔不包含它。
+- 測試在 `src/__tests__/token.test.ts`。
+
 ## 還沒修的項目
 
 - [ ] 修改與刪除只用模擬的 Google 回應測過，還沒有寫入真實試算表。
 - [ ] 新主畫面、重訓畫面和進階數據還沒在真的 iPhone 上測過，只用模擬手機尺寸的瀏覽器看過。
-- [ ] Google 登入在重新打開 app 後不會保留，要按一次按鈕登入才會上傳。
+- [ ] 上傳要登入 Google，登入最多維持一小時。這是 Google 對純網頁 app 的限制。要完全免登入，得在試算表裡放一段 Apps Script 代為讀寫，還沒做，要先問使用者。
 - [ ] 部署流程不會自動跑測試，推上 `main` 前要自己跑 `npx vitest run`。
 
 ### 需要使用者自己處理
