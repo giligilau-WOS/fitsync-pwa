@@ -106,6 +106,15 @@
   }
 }
 
+/* The installed app on iPhone: when the page itself is shorter than the screen, iOS lays everything
+   out one status bar too short and leaves a gap below the buttons. The daily and workout pages are
+   fixed boxes, which give the page no height of their own. */
+@media (display-mode: standalone) {
+  body {
+    min-height: 100vh;
+  }
+}
+
 /* iOS zooms the page when a focused field has text smaller than 16px. */
 @media (pointer: coarse) {
   input,

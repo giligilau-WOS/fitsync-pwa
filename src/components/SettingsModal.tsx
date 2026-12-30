@@ -247,7 +247,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div>
             <h2 className="text-lg font-bold text-white">同步與目標設定</h2>
             <p className="text-sm text-slate-400">設定僅保存於此裝置瀏覽器，不經過任何第三方伺服器</p>
-            <p className="text-sm text-slate-400">版本 {__APP_VERSION__}</p>
+            <p className="text-sm text-slate-400">版本 {__APP_VERSION__}，畫面高 {window.innerHeight}/{window.screen.height}</p>
           </div>
           <button
             onClick={onClose}
