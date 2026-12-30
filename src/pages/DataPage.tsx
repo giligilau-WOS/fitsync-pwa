@@ -17,10 +17,12 @@ import {
   strengthInsight,
   weightedExercises,
 } from '../utils/insights';
+import { SessionRef } from '../utils/moves';
 import { Records } from '../utils/today';
 import { monthDay, useToday } from '../utils/localDate';
 import { parseOkokCsvText } from '../services/localStore';
 import { Sheet } from '../components/Sheet';
+import { SessionLog } from '../components/data/SessionLog';
 import { TimeBars, TimeChart } from '../components/data/TimeChart';
 import {
   Choices,
@@ -34,6 +36,8 @@ import {
 interface DataPageProps {
   tab: DataTab;
   onTab: (tab: DataTab) => void;
+  /** Start at the chart of this session. */
+  exercise?: SessionRef;
   records: Records;
   settings: AppSettings;
   /** Opens a day on the daily page, where its records can be changed. */
@@ -51,7 +55,7 @@ export const DataPage: React.FC<DataPageProps> = (props) => {
     () => buildInsights(records, settings, today),
     [records, settings, today],
   );
-  const target = useRef<string | null>(null);
+  const target = useRef<string | null>(props.exercise ? 'log' : null);
 
   useEffect(() => {
     const el = target.current && document.getElementById(`data-${target.current}`);
@@ -558,8 +562,10 @@ const TrainingTab: React.FC<TabProps & { today: string }> = ({
   today,
   onOpenDay,
   onOpenWorkout,
+  exercise,
 }) => (
   <>
+    <SessionLog records={records} today={today} first={exercise} onOpenDay={onOpenDay} />
     <InsightCard
       id="recovery"
       insight={insights.recovery}

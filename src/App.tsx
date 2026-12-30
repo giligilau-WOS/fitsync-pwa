@@ -71,6 +71,7 @@ import { SyncStatus, TodayPage } from './pages/TodayPage';
 import { StrengthPage } from './pages/StrengthPage';
 import { DataPage } from './pages/DataPage';
 import { DataTab } from './utils/insights';
+import { SessionRef } from './utils/moves';
 import { WorkoutDraft, shortName } from './utils/workout';
 import { restedMusclesText } from './utils/today';
 import { localDateString } from './utils/localDate';
@@ -102,6 +103,8 @@ const newWaterTapId = () => `w_${Date.now()}_${Math.random().toString(36).slice(
 export function App() {
   const [view, setView] = useState<View>('day');
   const [dataTab, setDataTab] = useState<DataTab>('main');
+  /** Session the data pages start with, when opened from one. */
+  const [exercise, setExercise] = useState<SessionRef | undefined>();
   /** Day the daily page starts on; null = today. */
   const [firstDay, setFirstDay] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -150,6 +153,7 @@ export function App() {
 
   const openView = (next: View) => {
     setFirstDay(null);
+    setExercise(undefined);
     setView(next);
     window.scrollTo({ top: 0 });
   };
@@ -748,6 +752,11 @@ export function App() {
               setDataTab('main');
               openView('data');
             }}
+            onOpenExercise={(session) => {
+              setDataTab('training');
+              openView('data');
+              setExercise(session);
+            }}
             onOpenWorkout={openWorkout}
             onSaveSet={setActions.save}
             onDeleteSet={setActions.remove}
@@ -781,6 +790,7 @@ export function App() {
             <DataPage
               tab={dataTab}
               onTab={setDataTab}
+              exercise={exercise}
               records={records}
               settings={settings}
               onOpenDay={(date) => {

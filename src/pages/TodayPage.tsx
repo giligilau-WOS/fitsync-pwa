@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import {
   AppSettings,
@@ -29,6 +29,8 @@ import {
   restedMusclesText,
   weekStats,
 } from '../utils/today';
+import { SessionRef, cardioRef, strengthRef } from '../utils/moves';
+import { CardioDetail } from '../components/data/CardioDetail';
 import { RecordIcon, RecordIconName } from '../components/Icons';
 import { WaterSheet } from '../components/record/WaterSheet';
 import { WeightInput, WeightSheet } from '../components/record/WeightSheet';
@@ -59,6 +61,8 @@ interface TodayPageProps {
   onSync: (upload: boolean) => void;
   onOpenSettings: () => void;
   onOpenData: () => void;
+  /** Opens the chart that compares a session with the ones before it. */
+  onOpenExercise: (session: SessionRef) => void;
   /** Opens the workout screen for that day. */
   onOpenWorkout: (date: string, shownDay?: string) => void;
   onSaveSet: (entry: StrengthSetEntry, before: StrengthSetEntry) => void;
@@ -121,6 +125,15 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
   const draft =
     draftOfDay ?? [...drafts].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
   const closeSheet = () => setSheet(null);
+  /** Brings what a tap opens into view, from its top when it is taller than the list. */
+  const openRow = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const row = openRow.current;
+    const list = row?.closest('.overflow-y-auto');
+    if (!row || !list) return;
+    const block = row.offsetHeight > list.clientHeight ? 'start' : 'nearest';
+    row.scrollIntoView({ block, behavior: 'smooth' });
+  }, [openKey]);
 
   const body = useMemo(
     () =>
@@ -240,7 +253,7 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
     const key = `${item.kind}-${view.id || index}`;
     const open = openKey === key;
     return (
-      <li key={key}>
+      <li key={key} ref={open ? openRow : undefined} className="scroll-my-2">
         <Row
           time={item.time || '--:--'}
           icon={view.icon}
@@ -250,7 +263,11 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
           expanded={open}
           onClick={() => setOpenKey(open ? null : key)}
         />
-        {open && <div className="pb-2.5 pl-20 text-[15px]">{details(item)}</div>}
+        {open && (
+          <div className={`pb-2.5 text-[15px] ${item.kind === 'cardio' ? '' : 'pl-20'}`}>
+            {details(item)}
+          </div>
+        )}
       </li>
     );
   };
@@ -307,19 +324,17 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
         return <p className="text-mute">這些是試算表上的總量，沒有記時間，所以不能單筆修改。</p>;
       case 'cardio': {
         const c = item.entry;
-        const parts = [
-          c.avgHr && `平均心率 ${num(c.avgHr)}`,
-          c.distanceKm && `${c.distanceKm} 公里`,
-          c.notes,
-        ].filter(Boolean);
         return (
-          <>
-            {parts.length > 0 && <p className="mb-1.5 text-mute">{parts.join('，')}</p>}
-            <EditRow
-              onEdit={() => setSheet({ kind: 'move', editing: c })}
-              onDelete={() => props.onDeleteCardio(c)}
-            />
-          </>
+          <div className="rounded-[20px] bg-elevated p-4">
+            <CardioDetail entry={c} folded>
+              <EditRow
+                onPanel
+                onEdit={() => setSheet({ kind: 'move', editing: c })}
+                onDelete={() => props.onDeleteCardio(c)}
+                onCompare={() => props.onOpenExercise(cardioRef(c))}
+              />
+            </CardioDetail>
+          </div>
         );
       }
       case 'strength': {
@@ -352,7 +367,13 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
                 ))}
               </div>
             ))}
-            <p className="text-mute">點一組可以修改或刪除。</p>
+            <p className="mb-1.5 text-mute">點一組可以修改或刪除。</p>
+            <button
+              onClick={() => props.onOpenExercise(strengthRef(item.sets))}
+              className="min-h-[44px] rounded-2xl bg-elevated px-3.5 font-bold"
+            >
+              和前幾次比
+            </button>
           </>
         );
       }
@@ -666,16 +687,30 @@ const Row: React.FC<{
   </button>
 );
 
-const EditRow: React.FC<{ onEdit: () => void; onDelete: () => void }> = ({ onEdit, onDelete }) => (
-  <div className="flex gap-2">
-    <button onClick={onEdit} className="min-h-[44px] rounded-2xl bg-elevated px-3.5 font-bold">
-      修改
-    </button>
-    <button onClick={onDelete} className="min-h-[44px] rounded-2xl bg-elevated px-3.5 font-bold">
-      刪除
-    </button>
-  </div>
-);
+const EditRow: React.FC<{
+  onEdit: () => void;
+  onDelete: () => void;
+  onCompare?: () => void;
+  /** Sits on a grey panel instead of on the page. */
+  onPanel?: boolean;
+}> = ({ onEdit, onDelete, onCompare, onPanel }) => {
+  const look = `min-h-[44px] rounded-2xl px-3.5 font-bold ${onPanel ? 'bg-canvas' : 'bg-elevated'}`;
+  return (
+    <div className="flex gap-2">
+      {onCompare && (
+        <button onClick={onCompare} className={look}>
+          和前幾次比
+        </button>
+      )}
+      <button onClick={onEdit} className={look}>
+        修改
+      </button>
+      <button onClick={onDelete} className={look}>
+        刪除
+      </button>
+    </div>
+  );
+};
 
 const IconButton: React.FC<{ label: string; onClick: () => void; children: React.ReactNode }> = ({
   label,
