@@ -4,7 +4,7 @@
 
 ## 目前狀態
 
-- **介面改版討論中：** 看 `docs/design/DESIGN_DISCUSSION.md`。使用者選定之前不要改正式畫面。
+- **介面改版討論中：** 看 `docs/design/DESIGN_DISCUSSION.md`。使用者已選方向（合併版），同意開始實作之前不要改正式畫面。
 - 已修好 7 個會弄丟或記錯資料的問題（commit `684f876`），已合併到 `main`。
 - 推到 `main` 會由 `.github/workflows/deploy.yml` 自動部署到 GitHub Pages。這個流程只建置、不跑測試，推之前請自己跑。
 - 測試全部通過，也用模擬 iPhone 瀏覽器（台灣時區）走過主要操作。
