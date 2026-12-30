@@ -4,11 +4,11 @@
 
 ## 目前狀態
 
-- **介面改版實作中：** 使用者選定**合併版**，也同意開始做進正式 app。分三階段，每一階段都先給使用者看過才能合併到 `main`。
+- **介面改版三個階段都已上線：** 使用者選定**合併版**，每一階段都先給使用者看過才合併到 `main`。之後的介面改動也請照這樣做。
   1. **主畫面：** 使用者 2026-12-30 同意上線，已合併到 `main`。做法見「第六批」。
   2. **重訓與超級組：** 使用者 2026-12-30 同意上線，已合併到 `main`。做法見「第七批」。
-  3. **大字的進階數據：** 已寫好並通過檢查，還沒合併到 `main`，等使用者試用後同意。做法見「第八批」。
-- **給 Antigravity：** 請不要同時改 `src/App.tsx`、`src/pages/TodayPage.tsx`、`src/pages/StrengthPage.tsx`、`src/pages/DataPage.tsx`、`src/components/record/`、`src/components/workout/` 和 `src/components/data/`，會跟進行中的改版衝突。對超級組和進階數據有意見，請寫在 `DESIGN_DISCUSSION.md`。
+  3. **大字的進階數據：** 使用者 2026-12-30 同意上線，已合併到 `main`。做法見「第八批」。
+- **給 Antigravity：** 改版已完成，可以改這些檔案了。動手前先 `git fetch` 並看過「改程式時要遵守的規則」。對超級組和進階數據有意見，請寫在 `DESIGN_DISCUSSION.md`。
 - 已修好 7 個會弄丟或記錯資料的問題（commit `684f876`），已合併到 `main`。
 - 推到 `main` 會由 `.github/workflows/deploy.yml` 自動部署到 GitHub Pages。這個流程只建置、不跑測試，推之前請自己跑。
 - 測試全部通過，也用模擬 iPhone 瀏覽器（台灣時區）走過主要操作。
