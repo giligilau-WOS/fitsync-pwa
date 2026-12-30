@@ -11,7 +11,7 @@ import {
   waterGoalMl,
 } from '../types/fitness';
 import { bodyKey } from '../services/pendingMerge';
-import { loadRestEndsAt, loadWorkoutDraft } from '../services/localStore';
+import { loadRestEndsAt, loadWorkoutDrafts } from '../services/localStore';
 import { groupSets, setText, shortName } from '../utils/workout';
 import {
   localDateString,
@@ -60,7 +60,7 @@ interface TodayPageProps {
   onOpenSettings: () => void;
   onOpenData: () => void;
   /** Opens the workout screen for that day. */
-  onOpenWorkout: (date: string) => void;
+  onOpenWorkout: (date: string, shownDay?: string) => void;
   onSaveSet: (entry: StrengthSetEntry, before: StrengthSetEntry) => void;
   onDeleteSet: (entry: StrengthSetEntry) => void;
   onAddWater: (date: string, time: string, ml: number) => void;
@@ -107,13 +107,19 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
   const isToday = date === today;
   const yesterday = shiftDay(today, -1);
   const weekday = '日一二三四五六'[new Date(`${date}T00:00:00`).getDay()];
-  const dayLabel = isToday ? '今天' : date === yesterday ? '昨天' : `${monthDay(date)} `;
+  const dayName = (d: string) =>
+    d === today ? '今天' : d === yesterday ? '昨天' : `${monthDay(d)} `;
+  const dayLabel = dayName(date);
   const minute = useNow(20_000);
   const now = useMemo(() => localTimeString(new Date(minute)), [minute]);
 
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const [draft] = useState(loadWorkoutDraft);
+  const [drafts] = useState(loadWorkoutDrafts);
+  const draftOfDay = drafts.find((d) => d.date === date);
+  /** Offered above the buttons: the workout of the day shown, or else the latest unfinished one. */
+  const draft =
+    draftOfDay ?? [...drafts].sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
   const closeSheet = () => setSheet(null);
 
   const body = useMemo(
@@ -462,7 +468,13 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
         )}
       </div>
 
-      {draft && <WorkoutBar onOpen={() => onOpenWorkout(today)} />}
+      {draft && (
+        <WorkoutBar
+          day={dayName(draft.date)}
+          timed={draft.startedAt > 0}
+          onOpen={() => onOpenWorkout(draft.date, date)}
+        />
+      )}
 
       <div className="safe-pb grid shrink-0 grid-cols-[1.5fr_1fr_1fr_1fr] gap-1.5 border-t border-borderSubtle px-3 pt-2">
         <DockButton
@@ -542,7 +554,7 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
           dayLabel={dayLabel}
           cardio={records.cardio}
           restedMuscles={rested}
-          workoutInProgress={draft !== null}
+          workoutInProgress={draftOfDay !== undefined}
           editing={sheet.editing}
           onSave={(input) => saveMove(input, sheet.editing)}
           onOpenWorkout={() => onOpenWorkout(date)}
@@ -719,15 +731,19 @@ const DockButton: React.FC<{
   </button>
 );
 
-const WorkoutBar: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
+const WorkoutBar: React.FC<{ day: string; timed: boolean; onOpen: () => void }> = ({
+  day,
+  timed,
+  onOpen,
+}) => {
   const now = useNow(1000);
-  const rest = Math.max(0, Math.ceil((loadRestEndsAt() - now) / 1000));
+  const rest = timed ? Math.max(0, Math.ceil((loadRestEndsAt() - now) / 1000)) : 0;
   return (
     <button
       onClick={onOpen}
       className="mx-3 mb-2 flex min-h-[44px] shrink-0 items-center justify-between rounded-2xl bg-pairOn px-4 text-[15px] font-bold"
     >
-      <span>重訓還沒結束</span>
+      <span>{day}的重訓還沒結束</span>
       <span className="tabular-nums">
         {rest > 0
           ? `休息 ${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, '0')}`

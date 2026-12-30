@@ -33,7 +33,7 @@ const VALID = {
   strength: (r: Raw) =>
     hasDate(r) &&
     isText(r.exerciseName) &&
-    ALL_MUSCLES.some((m) => m === r.primaryMuscle) &&
+    isText(r.primaryMuscle) && // written by hand it can be anything, see readMuscles()
     Array.isArray(r.secondaryMuscles) &&
     [r.setNumber, r.weightKg, r.reps, r.estimated1Rm, r.volumeKg].every(isNum),
   diet: (r: Raw) =>

@@ -1,12 +1,8 @@
 import React, { useState } from 'react';
-import {
-  CARDIO_TYPES,
-  CardioActivityType,
-  CardioEntry,
-  normalizeTime,
-} from '../../types/fitness';
+import { CARDIO_GROUPS, CardioActivityType, readCardioType } from '../../data/cardio';
+import { CardioEntry, normalizeTime } from '../../types/fitness';
 import { localTimeString } from '../../utils/localDate';
-import { lastCardioOf } from '../../utils/today';
+import { lastCardioOf, usualCardio } from '../../utils/today';
 import { Chips, Field, FieldError, INPUT_CLASS, Sheet, readNumber } from '../Sheet';
 
 /** A cardio session without the parts the app fills in. */
@@ -47,10 +43,14 @@ export const MoveSheet: React.FC<{
     editing ? normalizeTime(editing.time) : isToday ? localTimeString() : '19:00',
   );
   const [error, setError] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const usual = usualCardio(cardio, 6);
+  const offered = type && !usual.includes(type) ? [type, ...usual] : usual;
   const last = type && !editing ? lastCardioOf(cardio, type) : undefined;
 
   const pickType = (next: CardioActivityType) => {
     setType(next);
+    setShowAll(false);
     setError(null);
     if (editing) return;
     const previous = lastCardioOf(cardio, next);
@@ -67,7 +67,8 @@ export const MoveSheet: React.FC<{
     }
     onSave({
       time: time || localTimeString(),
-      activityType: type,
+      // Like the sheet is read: 其他 with 「籃球」 as the note is basketball.
+      activityType: readCardioType(type, notes),
       durationMin,
       activeKcal: readNumber(kcal) ?? 0,
       avgHr: readNumber(avgHr) ?? undefined,
@@ -97,13 +98,25 @@ export const MoveSheet: React.FC<{
           <p className="mb-1.5 mt-4 text-sm font-semibold">有氧</p>
         </>
       )}
-      <Chips
-        label="有氧種類"
-        options={CARDIO_TYPES}
-        value={(type ?? '') as CardioActivityType}
-        onChange={pickType}
-      />
-      {type && (
+      {showAll ? (
+        CARDIO_GROUPS.map(({ name, types }) => (
+          <div key={name} className="mb-4">
+            <p className="mb-1.5 text-[15px] text-mute">{name}</p>
+            <Chips<CardioActivityType> label={name} options={types} value={type} onChange={pickType} />
+          </div>
+        ))
+      ) : (
+        <Chips label="有氧種類" options={offered} value={type} onChange={pickType} />
+      )}
+      <button
+        type="button"
+        aria-expanded={showAll}
+        onClick={() => setShowAll(!showAll)}
+        className="mt-1 min-h-[48px] text-[17px] font-bold underline underline-offset-4"
+      >
+        {showAll ? '收起' : '更多運動'}
+      </button>
+      {type && !showAll && (
         <>
           {last && <p className="mt-3 text-[15px] text-mute">已帶入 {last.date.slice(5).replace('-', '/')} 的時間和消耗</p>}
           <div className="mt-3 grid grid-cols-2 gap-2.5">

@@ -1,3 +1,5 @@
+import { CardioActivityType } from '../data/cardio';
+
 export type MuscleGroup = '胸' | '背' | '腿' | '肩' | '手臂' | '核心';
 
 export type EquipmentType = '徒手' | '彈力帶' | '機械式' | '自由重量';
@@ -5,8 +7,6 @@ export type EquipmentType = '徒手' | '彈力帶' | '機械式' | '自由重量
 export type WorkoutScene = '居家' | '健身房';
 
 export type BandLevel = '極輕' | '輕' | '中' | '重' | '特重';
-
-export type CardioActivityType = '慢跑' | '羽球' | '室內健身車' | '橢圓機' | '其他';
 
 export type MealType = '早餐' | '午餐' | '晚餐' | '點心' | '飲料' | '宵夜';
 
@@ -262,9 +262,29 @@ export interface PendingSyncItem {
 }
 
 export const ALL_MUSCLES: MuscleGroup[] = ['胸', '背', '腿', '肩', '手臂', '核心'];
+/** Words for muscles as people and other apps write them. The first match counts. */
+const MUSCLE_WORDS: [RegExp, MuscleGroup][] = [
+  [/腿|臀|股|膕|髖|leg|glute|quad|hamstring|calf|calves|hip/i, '腿'], // before 二頭: 股二頭肌
+  [/胸|chest|pec/i, '胸'],
+  [/肩|三角|shoulder|delt/i, '肩'], // before "lat": lateral delt
+  [/背|斜方|菱形|豎脊|back|lat|trap|rhomboid/i, '背'],
+  [/臂|二頭|三頭|肱|arm|bicep|tricep/i, '手臂'],
+  [/核心|腹|腰|core|abs|abdom|oblique/i, '核心'],
+];
+
+/** The muscle groups named in a cell, e.g. 「二頭、三頭」 → 手臂. Unknown names stay as written. */
+export function readMuscles(text: string): MuscleGroup[] {
+  const names = text.split(/[,，、/／;；+＋&和與及]/).map((x) => x.trim());
+  const groups = names
+    .filter(Boolean)
+    .map((x) => MUSCLE_WORDS.find(([words]) => words.test(x))?.[1] ?? (x as MuscleGroup));
+  return [...new Set(groups)];
+}
+
+export const isKnownMuscle = (muscle: string) => ALL_MUSCLES.some((m) => m === muscle);
+
 export const ALL_EQUIPMENTS: EquipmentType[] = ['徒手', '彈力帶', '機械式', '自由重量'];
 export const BAND_LEVELS: BandLevel[] = ['極輕', '輕', '中', '重', '特重'];
-export const CARDIO_TYPES: CardioActivityType[] = ['慢跑', '羽球', '室內健身車', '橢圓機', '其他'];
 
 /**
  * Epley formula for estimated 1RM.
@@ -411,6 +431,15 @@ export interface NextDayDeltaRow {
   avgFatDelta: number | null;
 }
 
+const CARDIO_BUCKETS: Partial<Record<CardioActivityType, string>> = {
+  羽球: '羽球隔日',
+  慢跑: '慢跑隔日',
+  室外自行車: '單車橢圓隔日',
+  室內健身車: '單車橢圓隔日',
+  橢圓機: '單車橢圓隔日',
+};
+const cardioBucket = (type: CardioActivityType) => CARDIO_BUCKETS[type] ?? '其他有氧隔日';
+
 /**
  * Analyze next-day body metric changes grouped by previous day's activity type.
  */
@@ -423,7 +452,7 @@ export function calculateNextDayDeltas(
   for (const b of bodyEntries) {
     byDate.set(b.date, b);
   }
-  const cardioDates = new Map<string, Set<string>>();
+  const cardioDates = new Map<string, Set<CardioActivityType>>();
   for (const c of cardioEntries) {
     if (!cardioDates.has(c.date)) cardioDates.set(c.date, new Set());
     cardioDates.get(c.date)!.add(c.activityType);
@@ -435,6 +464,7 @@ export function calculateNextDayDeltas(
     慢跑隔日: { w: [], water: [], fat: [] },
     重訓隔日: { w: [], water: [], fat: [] },
     單車橢圓隔日: { w: [], water: [], fat: [] },
+    其他有氧隔日: { w: [], water: [], fat: [] },
     休息日隔日: { w: [], water: [], fat: [] },
   };
 
@@ -453,37 +483,15 @@ export function calculateNextDayDeltas(
 
     const prevCardio = cardioDates.get(prev.date);
     const didStrength = strengthDates.has(prev.date);
-    let matched = false;
-
-    if (prevCardio?.has('羽球')) {
-      buckets['羽球隔日'].w.push(dw);
-      buckets['羽球隔日'].water.push(dWater);
-      buckets['羽球隔日'].fat.push(dFat);
-      matched = true;
-    }
-    if (prevCardio?.has('慢跑')) {
-      buckets['慢跑隔日'].w.push(dw);
-      buckets['慢跑隔日'].water.push(dWater);
-      buckets['慢跑隔日'].fat.push(dFat);
-      matched = true;
-    }
-    if (prevCardio?.has('室內健身車') || prevCardio?.has('橢圓機')) {
-      buckets['單車橢圓隔日'].w.push(dw);
-      buckets['單車橢圓隔日'].water.push(dWater);
-      buckets['單車橢圓隔日'].fat.push(dFat);
-      matched = true;
-    }
-    if (didStrength) {
-      buckets['重訓隔日'].w.push(dw);
-      buckets['重訓隔日'].water.push(dWater);
-      buckets['重訓隔日'].fat.push(dFat);
-      matched = true;
-    }
-    if (!matched) {
-      buckets['休息日隔日'].w.push(dw);
-      buckets['休息日隔日'].water.push(dWater);
-      buckets['休息日隔日'].fat.push(dFat);
-    }
+    const add = (bucket: string) => {
+      buckets[bucket].w.push(dw);
+      buckets[bucket].water.push(dWater);
+      buckets[bucket].fat.push(dFat);
+    };
+    const kinds = new Set([...(prevCardio ?? [])].map(cardioBucket));
+    if (didStrength) kinds.add('重訓隔日');
+    if (kinds.size === 0) kinds.add('休息日隔日');
+    kinds.forEach(add);
   }
 
   const avg = (arr: number[]) =>

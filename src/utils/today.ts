@@ -1,7 +1,7 @@
+import { COMMON_CARDIO, CardioActivityType } from '../data/cardio';
 import {
   AppSettings,
   BodyMetricEntry,
-  CardioActivityType,
   CardioEntry,
   DietEntry,
   MealType,
@@ -132,6 +132,16 @@ export function frequentMeals(diet: DietEntry[], mealType: MealType, limit = 4):
     )
     .slice(0, limit)
     .map((g) => g.latest);
+}
+
+/** Types to offer first: the ones done most often, then common ones. */
+export function usualCardio(cardio: CardioEntry[], limit: number): CardioActivityType[] {
+  const times = new Map<CardioActivityType, number>();
+  for (const { activityType: type } of cardio) {
+    if (type !== '其他') times.set(type, (times.get(type) ?? 0) + 1);
+  }
+  const mine = [...times.keys()].sort((a, b) => times.get(b)! - times.get(a)!);
+  return [...new Set([...mine, ...COMMON_CARDIO])].slice(0, limit);
 }
 
 export function lastCardioOf(

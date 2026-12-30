@@ -9,6 +9,7 @@ import {
   latestMeasured,
   measuredDelta,
 } from '../types/fitness';
+import { isSweaty } from '../data/cardio';
 import { localDateString } from './localDate';
 import { computeAerobicEfficiencySeries } from './advancedMetrics';
 import { computeTrend } from './trend';
@@ -239,7 +240,7 @@ export function computeWaterWeightReasons(
     }
     if (
       prevCardio &&
-      (prevCardio.has('羽球') || prevCardio.has('慢跑')) &&
+      [...prevCardio].some(isSweaty) &&
       dw <= -0.3
     ) {
       tags.push('流汗脫水');
@@ -420,7 +421,11 @@ export function computeFuelingVsPerformance(
     carbsByDate.set(d.date, (carbsByDate.get(d.date) || 0) + d.carbsG);
   }
 
-  const aerobic = computeAerobicEfficiencySeries(cardioEntries, bodyMetrics);
+  // Metres per heartbeat only compare within one sport; a bike covers several times as many.
+  const aerobic = computeAerobicEfficiencySeries(
+    cardioEntries.filter((c) => c.activityType === '慢跑'),
+    bodyMetrics,
+  );
   const strengthVolByDate = new Map<string, number>();
   for (const s of strengthSets) {
     strengthVolByDate.set(s.date, (strengthVolByDate.get(s.date) || 0) + s.volumeKg);

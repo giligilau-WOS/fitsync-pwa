@@ -102,7 +102,7 @@ const newWaterTapId = () => `w_${Date.now()}_${Math.random().toString(36).slice(
 export function App() {
   const [view, setView] = useState<View>('day');
   const [dataTab, setDataTab] = useState<DataTab>('main');
-  /** Day opened from the data pages; null = today. */
+  /** Day the daily page starts on; null = today. */
   const [firstDay, setFirstDay] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -603,9 +603,16 @@ export function App() {
     setResetCount((n) => n + 1);
   };
 
-  const openWorkout = (date: string) => {
-    setWorkoutDate(date === localDateString() ? null : date);
+  /** Leaving the workout goes back to `shownDay`, the day it was opened from. */
+  const openWorkout = (date: string, shownDay = date) => {
+    const orToday = (d: string) => (d === localDateString() ? null : d);
+    setWorkoutDate(orToday(date));
     openView('workout');
+    setFirstDay(orToday(shownDay));
+  };
+  const leaveWorkout = () => {
+    openView('day');
+    setFirstDay(firstDay);
   };
   /** Brings back a workout that was just saved or thrown away. */
   const reopenWorkout = (draft: WorkoutDraft) => {
@@ -666,10 +673,10 @@ export function App() {
           templates={templates}
           strengthSets={strengthSets}
           restedMuscles={restedMusclesText(strengthSets, cardioEntries, localDateString())}
-          onBack={() => openView('day')}
+          onBack={leaveWorkout}
           onSave={(sets, draft) => {
             handleAddStrengthSets(sets);
-            openView('day');
+            leaveWorkout();
             notify(`記好了：重訓 ${sets.length} 組`, () => {
               for (const s of sets) changeRecord('strength', setStrengthSets, s, null);
               reopenWorkout(draft);

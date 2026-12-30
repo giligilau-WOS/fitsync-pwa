@@ -12,7 +12,8 @@ import { isOpposite } from '../data/exercises';
 import {
   loadRestEndsAt,
   loadRestSec,
-  loadWorkoutDraft,
+  loadWorkoutDrafts,
+  removeWorkoutDraft,
   saveRestEndsAt,
   saveRestSec,
   saveWorkoutDraft,
@@ -90,11 +91,13 @@ const setsText = (ex: ExerciseDefinition, sets: Parameters<typeof setText>[1][])
 
 export const StrengthPage: React.FC<StrengthPageProps> = (props) => {
   const { exercises, strengthSets } = props;
-  const [draft, setDraft] = useState(loadWorkoutDraft);
+  const [draft, setDraft] = useState<WorkoutDraft | null>(
+    () => loadWorkoutDrafts().find((d) => d.date === props.date) ?? null,
+  );
   const [screen, setScreen] = useState<Screen>(draft && totalDone(draft) > 0 ? 'lift' : 'plan');
   const [pick, setPick] = useState<PickFor | null>(null);
   const [restSec, setRestSec] = useState(loadRestSec);
-  const [restEndsAt, setRestEndsAt] = useState(loadRestEndsAt);
+  const [restEndsAt, setRestEndsAt] = useState(() => (draft?.startedAt ? loadRestEndsAt() : 0));
 
   const history = useMemo(() => pastWorkouts(strengthSets), [strengthSets]);
   // What was already lifted in this workout is the best guess when an exercise comes back.
@@ -109,9 +112,12 @@ export const StrengthPage: React.FC<StrengthPageProps> = (props) => {
   /** Saved at once, so closing the app never loses a set. */
   const update = (next: WorkoutDraft | null) => {
     setDraft(next);
-    saveWorkoutDraft(next);
+    if (next) saveWorkoutDraft(next);
+    else if (draft) removeWorkoutDraft(draft.date);
   };
   const rest = (seconds: number) => {
+    // Writing down an earlier day has no timer, and must not stop the one of today's workout.
+    if (!(draft ? draft.startedAt : props.isToday)) return;
     const endsAt = seconds > 0 ? Date.now() + seconds * 1000 : 0;
     setRestEndsAt(endsAt);
     saveRestEndsAt(endsAt);
@@ -157,8 +163,8 @@ export const StrengthPage: React.FC<StrengthPageProps> = (props) => {
   };
   const save = () => {
     if (!draft) return;
-    saveWorkoutDraft(null);
-    saveRestEndsAt(0);
+    removeWorkoutDraft(draft.date);
+    rest(0);
     props.onSave(draftEntries(draft), draft);
   };
 

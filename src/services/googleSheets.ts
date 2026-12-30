@@ -1,8 +1,8 @@
+import { readCardioType } from '../data/cardio';
 import {
   BandLevel,
   BodyMetricEntry,
   CARDIO_HEADERS,
-  CardioActivityType,
   CardioEntry,
   DIET_HEADERS,
   DietConfidence,
@@ -25,6 +25,8 @@ import {
   normalizeTime,
   parseNumber,
   parseOkokRow,
+  isKnownMuscle,
+  readMuscles,
 } from '../types/fitness';
 import { SheetData, bodyKey } from './pendingMerge';
 
@@ -284,7 +286,7 @@ function parseCardioRows(rows: string[][]): CardioEntry[] {
       id: r[0] || `c_${r[1]}_${r[2]}`,
       date: normalizeDate(r[1] || ''),
       time: normalizeTime(r[2] || '') || '00:00',
-      activityType: (r[3] as CardioActivityType) || '其他',
+      activityType: readCardioType(r[3] || '', r[13]),
       durationMin: parseNumber(r[4]),
       activeKcal: parseNumber(r[5]),
       totalKcal: r[6] ? parseNumber(r[6]) : undefined,
@@ -301,7 +303,8 @@ function parseCardioRows(rows: string[][]): CardioEntry[] {
 function parseStrengthRows(rows: string[][]): StrengthSetEntry[] {
   return rows
     .filter((r) => r.length >= 13 && r[0] && r[0] !== 'id')
-    .map((r) => ({
+    .map((r) => ({ r, primary: readMuscles(r[7] || '') }))
+    .map(({ r, primary }) => ({
       id: r[0],
       sessionId: r[1],
       date: normalizeDate(r[2] || ''),
@@ -309,8 +312,8 @@ function parseStrengthRows(rows: string[][]): StrengthSetEntry[] {
       equipmentType: (r[4] as EquipmentType) || '機械式',
       exerciseId: r[5],
       exerciseName: r[6],
-      primaryMuscle: (r[7] as MuscleGroup) || '胸',
-      secondaryMuscles: r[8] ? (r[8].split(',').filter(Boolean) as MuscleGroup[]) : [],
+      primaryMuscle: primary.find(isKnownMuscle) ?? primary[0] ?? '胸',
+      secondaryMuscles: readMuscles(r[8] || ''),
       setNumber: parseNumber(r[9]),
       weightKg: parseNumber(r[10]),
       bandLevel: (r[11] as BandLevel) || undefined,

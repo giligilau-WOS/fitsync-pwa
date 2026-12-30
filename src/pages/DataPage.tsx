@@ -499,6 +499,13 @@ const FoodTab: React.FC<TabProps> = ({ records, insights, onOpenDay }) => {
         tableNote="差額是吃的減掉基礎代謝和有氧。鈉超過 2,300 mg 用粗體。點日期看那天的全部營養。"
         onRow={setDay}
       />
+      <InsightCard
+        id="drinking"
+        insight={insights.drinking}
+        folded
+        tableNote="沒有記喝水的日子不算。點日期打開那一天。"
+        onRow={onOpenDay}
+      />
       {day && (
         <FoodDaySheet
           date={day}
@@ -583,7 +590,7 @@ const TrainingTab: React.FC<TabProps & { today: string }> = ({
       id="cardio"
       insight={insights.cardio}
       folded
-      tableNote="強度是 METs，6 以上算費力。效率是每次心跳跑幾公尺，要記距離和平均心率才算得出來。"
+      tableNote="強度是 METs，6 以上算費力。效率是每次心跳前進幾公尺，同一種運動才能互相比。"
     />
     <InsightCard id="nextDay" insight={insights.nextDay} />
     <RecordList title="運動紀錄" rows={trainingRows(records)} onOpenDay={onOpenDay} />

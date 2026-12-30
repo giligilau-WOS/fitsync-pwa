@@ -74,7 +74,7 @@ describe('Strength Calculations', () => {
 describe('Cross Analysis', () => {
   it('computes next-day body metric deltas across activity types', () => {
     const deltas = calculateNextDayDeltas(SEED_BODY_METRICS, SEED_CARDIO, SEED_STRENGTH);
-    expect(deltas.length).toBe(5);
+    expect(deltas.length).toBe(6);
     const badminton = deltas.find((d) => d.category === '羽球隔日');
     expect(badminton?.count).toBeGreaterThan(0);
   });

@@ -5,7 +5,9 @@ import {
   MuscleGroup,
   calculateEffectiveSets,
   calculateNextDayDeltas,
+  isKnownMuscle,
   measuredDelta,
+  waterGoalMl,
 } from '../types/fitness';
 import {
   computeAerobicEfficiencySeries,
@@ -541,6 +543,51 @@ function eatingInsight(records: Records, today: string): Insight & { tooLong: bo
   };
 }
 
+const DRINK_DAYS = 14;
+
+function drinkingInsight(records: Records, latestKg: number, today: string): Insight {
+  const goal = waterGoalMl(latestKg);
+  const from = shiftDay(today, -DRINK_DAYS);
+  const term = `近 ${DRINK_DAYS} 天有記的喝水量，不含今天`;
+  // Today is not over, and a day without a record does not mean nothing was drunk.
+  const days = records.water
+    .filter((w) => w.date >= from && w.date < today && w.totalMl > 0)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  if (days.length < 3) {
+    return waiting(`再記 ${3 - days.length} 天喝水，就能看平均`, term, days.length / 3);
+  }
+  const reached = days.filter((w) => w.totalMl >= goal).length;
+  const mean = average(days.map((w) => w.totalMl));
+  const more = Math.ceil((goal - mean) / 100) * 100;
+  return {
+    title:
+      reached === days.length
+        ? `有記的 ${days.length} 天都喝夠了`
+        : reached === 0
+          ? `有記的 ${days.length} 天都沒喝夠`
+          : `有記的 ${days.length} 天裡，${reached} 天喝夠了`,
+    term,
+    hero: {
+      label: '平均一天喝',
+      value: whole(nearest10(mean)),
+      unit: 'ml',
+      note: `目標 ${whole(goal)} ml${latestKg > 0 ? '，每公斤體重 30 ml' : ''}`,
+    },
+    advice: more > 0 ? `平均每天再多喝 ${whole(more)} ml 就夠了。` : undefined,
+    table: {
+      head: ['日期', '喝水 ml', '和目標比'],
+      rows: days.map((w) => ({
+        key: w.date,
+        cells: [
+          monthDay(w.date),
+          whole(w.totalMl),
+          w.totalMl >= goal ? '喝夠了' : `少 ${whole(goal - w.totalMl)}`,
+        ],
+      })),
+    },
+  };
+}
+
 function carbInsight(records: Records): Insight {
   const cut = DEFAULT_THRESHOLDS.lowCarbCutoffG;
   const term = `碳水和運動表現，一天 ${cut} g 以上算吃夠`;
@@ -755,8 +802,10 @@ function setsInsight(
 ): Insight & { bars: { muscle: MuscleGroup; sets: number }[]; few: number } {
   const { weeklySetGoalMin: min, weeklySetGoalMax: max } = settings;
   const from = shiftDay(today, -6);
-  const sets = calculateEffectiveSets(
-    records.strength.filter((s) => s.date >= from && s.date <= today),
+  const recent = records.strength.filter((s) => s.date >= from && s.date <= today);
+  const sets = calculateEffectiveSets(recent);
+  const unknown = new Set(
+    recent.flatMap((s) => [s.primaryMuscle, ...s.secondaryMuscles]).filter((m) => !isKnownMuscle(m)),
   );
   const bars = ALL_MUSCLES.map((muscle) => ({ muscle, sets: sets[muscle] }));
   const few = bars.filter((b) => b.sets < min).sort((a, b) => a.sets - b.sets);
@@ -766,13 +815,19 @@ function setsInsight(
   };
   return {
     title: bars.every((b) => b.sets === 0)
-      ? '這 7 天沒有重訓'
+      ? recent.length === 0
+        ? '這 7 天沒有重訓'
+        : '這 7 天的重訓看不出練了哪裡'
       : few.length === 0
         ? '每個肌群都練夠了'
         : few.length <= 3
           ? `${names(few)}這週練得比較少`
           : `${few.length} 個肌群還沒到目標`,
     term: `近 7 天各肌群有效組數，底色是目標 ${min}–${max} 組`,
+    advice:
+      unknown.size > 0
+        ? `試算表裡的肌群「${[...unknown].join('、')}」認不出來，沒有算進去。改成${ALL_MUSCLES.join('、')}其中一個就會算。`
+        : undefined,
     bars,
     few: few.length,
   };
@@ -939,6 +994,7 @@ function nextDayInsight(records: Records): Insight {
     慢跑隔日: '慢跑',
     重訓隔日: '重訓',
     單車橢圓隔日: '單車橢圓',
+    其他有氧隔日: '其他有氧',
     休息日隔日: '沒運動',
   };
   const rows = calculateNextDayDeltas(records.body, records.cardio, records.strength).filter(
@@ -1006,6 +1062,7 @@ export function buildInsights(records: Records, settings: AppSettings, today: st
     eating: eatingInsight(records, today),
     carbs: carbInsight(records),
     foodDays: foodDaysInsight(records, settings, today),
+    drinking: drinkingInsight(records, latestKg, today),
     recovery: recoveryInsight(fatigue),
     balance: balanceInsight(fatigue),
     sets: setsInsight(records, settings, today),

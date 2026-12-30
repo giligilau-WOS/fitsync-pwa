@@ -295,13 +295,20 @@ export function removePendingSync(ids: string[]): PendingSyncItem[] {
   return next;
 }
 
-export function loadWorkoutDraft(): WorkoutDraft | null {
-  return readDraft(readJson<unknown>(KEYS.workoutDraft, null));
+/** Unfinished workouts, one per day at most. Earlier versions kept a single one. */
+export function loadWorkoutDrafts(): WorkoutDraft[] {
+  const raw = readJson<unknown>(KEYS.workoutDraft, []);
+  return (Array.isArray(raw) ? raw : [raw]).flatMap((d) => readDraft(d) ?? []);
 }
 
-export function saveWorkoutDraft(draft: WorkoutDraft | null): void {
-  if (draft) writeJson(KEYS.workoutDraft, draft);
-  else localStorage.removeItem(KEYS.workoutDraft);
+const otherDrafts = (date: string) => loadWorkoutDrafts().filter((d) => d.date !== date);
+
+export function saveWorkoutDraft(draft: WorkoutDraft): void {
+  writeJson(KEYS.workoutDraft, [...otherDrafts(draft.date), draft]);
+}
+
+export function removeWorkoutDraft(date: string): void {
+  writeJson(KEYS.workoutDraft, otherDrafts(date));
 }
 
 /**

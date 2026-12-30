@@ -228,3 +228,38 @@ describe('one day of food', () => {
     expect(list.map((m) => m.name)).toEqual(['便當', '麵']);
   });
 });
+
+describe('drinking', () => {
+  const drinks = (...ml: number[]) =>
+    ml.map((totalMl, i) => ({ id: ago(i + 1), date: ago(i + 1), totalMl }));
+  const drinking = (water: Records['water'], body = [weigh(0, 80)]) =>
+    buildInsights({ ...none, water, body }, settings, TODAY).drinking;
+
+  it('waits for three days, without counting today', () => {
+    const { title, waiting } = drinking([{ id: TODAY, date: TODAY, totalMl: 3000 }, ...drinks(2400)]);
+    expect(title).toBe('再記 2 天喝水，就能看平均');
+    expect(waiting).toEqual({ pct: 33 });
+  });
+  it('compares the recorded days of two weeks with the goal of 30 ml per kg', () => {
+    const old = { id: ago(15), date: ago(15), totalMl: 9000 };
+    const { title, hero, advice, table } = drinking([...drinks(2400, 1400, 2500, 0, 1500), old]);
+    expect(title).toBe('有記的 4 天裡，2 天喝夠了');
+    expect(hero).toMatchObject({ value: '1,950', note: '目標 2,400 ml，每公斤體重 30 ml' });
+    expect(advice).toBe('平均每天再多喝 500 ml 就夠了。');
+    expect(table!.rows.map((r) => r.cells[2])).toEqual(['喝夠了', '少 1,000', '喝夠了', '少 900']);
+  });
+  it('says so when every day was enough, or none', () => {
+    expect(drinking(drinks(2400, 2500, 3000)).title).toBe('有記的 3 天都喝夠了');
+    expect(drinking(drinks(2400, 2500, 3000)).advice).toBeUndefined();
+    const low = drinking(drinks(1000, 1000, 1000), []);
+    expect(low.title).toBe('有記的 3 天都沒喝夠');
+    expect(low.hero!.note).toBe('目標 2,500 ml');
+  });
+});
+
+it('names the muscles that could not be counted', () => {
+  const sets = (more: Partial<StrengthSetEntry>) =>
+    buildInsights({ ...none, strength: [set(1), set(1, more)] }, settings, TODAY).sets.advice;
+  expect(sets({})).toBeUndefined();
+  expect(sets({ primaryMuscle: '全身' as never })).toContain('「全身」');
+});

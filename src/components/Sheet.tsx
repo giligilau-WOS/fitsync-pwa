@@ -113,7 +113,7 @@ export const Chips = <T extends string>({
   label,
 }: {
   options: readonly T[];
-  value: T;
+  value: T | null;
   onChange: (value: T) => void;
   label: string;
 }) => (
