@@ -24,7 +24,7 @@ export const Toast: React.FC<{
   return (
     <div
       role="status"
-      className="pointer-events-none fixed inset-x-4 z-[55] mx-auto max-w-[528px]"
+      className="pointer-events-none fixed inset-x-4 z-40 mx-auto max-w-[528px]"
       style={{ bottom: `calc(env(safe-area-inset-bottom, 0px) + ${aboveDock ? 96 : 20}px)` }}
     >
       {message && (

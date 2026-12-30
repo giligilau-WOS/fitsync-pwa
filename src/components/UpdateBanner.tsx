@@ -59,7 +59,7 @@ export const UpdateBanner: React.FC = () => {
   return (
     <div
       role="status"
-      className="fixed inset-x-4 bottom-28 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-strength/40 bg-elevated px-4 py-3 shadow-2xl md:bottom-6"
+      className="fixed inset-x-4 bottom-40 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl border border-strength/40 bg-elevated px-4 py-3 shadow-2xl md:bottom-6"
     >
       <span className="text-sm text-slate-100">有新版本</span>
       <button
