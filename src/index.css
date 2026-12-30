@@ -2,28 +2,95 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Channels, so Tailwind can add opacity. The dark values appear twice: once for phones set to
+   dark, once for people who chose dark in the settings. */
+:root {
+  color-scheme: light;
+  --canvas: 255 255 255;
+  --surface: 246 247 249;
+  --elevated: 236 238 241;
+  --line: 222 225 230;
+  --ink: 21 23 28;
+  --ink-2: 58 63 73;
+  --mute: 85 91 102;
+  --warn: 255 226 184;
+  --on-warn: 74 42 0;
+  --fat: 23 115 63;
+  --strength: 11 105 183;
+  --cardio: 180 72 10;
+  --alert: 190 38 50;
+  --amber: 138 84 0;
+  --cyan: 10 104 130;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --canvas: 21 23 27;
+    --surface: 31 34 39;
+    --elevated: 41 45 52;
+    --line: 57 62 71;
+    --ink: 242 243 245;
+    --ink-2: 208 212 219;
+    --mute: 174 180 190;
+    --warn: 90 58 8;
+    --on-warn: 255 226 184;
+    --fat: 74 201 132;
+    --strength: 98 180 245;
+    --cardio: 245 145 87;
+    --alert: 255 128 138;
+    --amber: 252 211 77;
+    --cyan: 72 205 230;
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: 21 23 27;
+  --surface: 31 34 39;
+  --elevated: 41 45 52;
+  --line: 57 62 71;
+  --ink: 242 243 245;
+  --ink-2: 208 212 219;
+  --mute: 174 180 190;
+  --warn: 90 58 8;
+  --on-warn: 255 226 184;
+  --fat: 74 201 132;
+  --strength: 98 180 245;
+  --cardio: 245 145 87;
+  --alert: 255 128 138;
+  --amber: 252 211 77;
+  --cyan: 72 205 230;
+}
+
 @layer base {
   body {
-    background-color: #0b0f17;
-    color: #f1f5f9;
-    font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+    background-color: rgb(var(--canvas));
+    color: rgb(var(--ink));
     overscroll-behavior-y: none;
   }
+  button {
+    touch-action: manipulation;
+  }
+  :focus-visible {
+    outline: 3px solid rgb(var(--strength));
+    outline-offset: 2px;
+  }
 
-  /* Custom dark scrollbar */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
-  ::-webkit-scrollbar-track {
-    background: #0b0f17;
-  }
   ::-webkit-scrollbar-thumb {
-    background: #263246;
+    background: rgb(var(--line));
     border-radius: 9999px;
   }
-  ::-webkit-scrollbar-thumb:hover {
-    background: #334155;
+}
+
+/* iOS zooms the page when a focused field has text smaller than 16px. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
 
@@ -32,6 +99,21 @@
 }
 .safe-pt {
   padding-top: max(env(safe-area-inset-top, 0px), 8px);
+}
+
+/* Selected half of a switch: white in both themes, so it stands out on the grey track. */
+.seg-on {
+  background: #fff;
+  color: #15171c;
+}
+
+/* The installed app draws under the iPhone status bar, whose text is always white. */
+.status-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 60;
+  height: env(safe-area-inset-top, 0px);
+  background: #15171b;
 }
 
 /* Bottom sheet: fits the visible screen, and its last row clears the iPhone home indicator. */

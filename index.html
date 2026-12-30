@@ -1,22 +1,24 @@
 <!doctype html>
-<html lang="zh-Hant" class="dark">
+<html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0B0F17" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#15171b" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" type="image/png" href="./favicon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap"
-      rel="stylesheet"
-    />
+    <script>
+      // Before the first paint, so a chosen theme does not flash the other one.
+      try {
+        const { theme } = JSON.parse(localStorage.getItem('fitsync_settings_v1')) || {};
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
     <title>FitSync — 減重與肌力進度追蹤</title>
   </head>
-  <body class="bg-canvas text-slate-100 antialiased selection:bg-strength/30">
+  <body class="antialiased selection:bg-strength/30">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { missingFromDevice, parseBackup } from '../services/backup';
 import { applyRecordChanges, pullAllFromPublicCsv } from '../services/googleSheets';
-import { enqueuePendingSync, enqueueRecordChange, loadPendingSync } from '../services/localStore';
+import {
+  enqueuePendingSync,
+  enqueueRecordChange,
+  enqueueRestore,
+  loadPendingSync,
+  setUploading,
+  settlePendingSync,
+} from '../services/localStore';
 import { SheetData, isAlreadyInSheet, mergePendingIntoPulled } from '../services/pendingMerge';
 import { BodyMetricEntry, DietEntry, PendingSyncItem, parseOkokRow } from '../types/fitness';
 import { buildBodyEntry } from '../utils/bodyEntry';
@@ -44,6 +51,63 @@ describe('queued edits and deletes', () => {
     expect(mergePendingIntoPulled(sheet, [item]).diet.map((d) => d.id)).toEqual(['b']);
     expect(isAlreadyInSheet(item, sheet)).toBe(false);
     expect(isAlreadyInSheet(item, empty)).toBe(true);
+  });
+});
+
+describe('changes made while an upload is running', () => {
+  afterEach(() => setUploading([]));
+
+  it('deletes a record that reached the sheet after the user undid it', () => {
+    setUploading(enqueuePendingSync('diet', meal('a', 100)));
+    const [added, deletion] = enqueueRecordChange('diet', meal('a', 100), null);
+    expect(added.op).toBeUndefined();
+    expect(deletion).toMatchObject({ op: 'delete', before: { id: 'a' } });
+    const written = { ...empty, diet: [meal('a', 100)] };
+    expect(settlePendingSync(written).map((x) => x.op)).toEqual(['delete']);
+  });
+
+  it('writes nothing when that upload failed', () => {
+    setUploading(enqueuePendingSync('diet', meal('a', 100)));
+    enqueueRecordChange('diet', meal('a', 100), null);
+    expect(mergePendingIntoPulled(empty, loadPendingSync()).diet).toEqual([]);
+    expect(settlePendingSync(empty)).toEqual([]);
+    expect(loadPendingSync()).toEqual([]);
+  });
+
+  it('turns a failed addition and its edits into one addition', () => {
+    setUploading(enqueuePendingSync('diet', meal('a', 100)));
+    enqueueRecordChange('diet', meal('a', 100), meal('a', 200));
+    enqueueRecordChange('diet', meal('a', 200), meal('a', 300));
+    expect(loadPendingSync()).toHaveLength(2);
+    const [item, ...rest] = settlePendingSync(empty);
+    expect(rest).toEqual([]);
+    expect(item.op).toBeUndefined();
+    expect(item.payload).toMatchObject({ caloriesKcal: 300 });
+  });
+});
+
+describe('restoring a deleted record', () => {
+  it('cancels a delete that is still queued', () => {
+    enqueueRecordChange('diet', meal('a', 100), null);
+    enqueueRestore('diet', meal('a', 100));
+    expect(loadPendingSync()).toEqual([]);
+  });
+
+  it('keeps an edit that was made before the delete', () => {
+    enqueueRecordChange('diet', meal('a', 100), meal('a', 200));
+    enqueueRecordChange('diet', meal('a', 200), null);
+    const [item] = enqueueRestore('diet', meal('a', 200));
+    expect(item).toMatchObject({
+      op: 'update',
+      before: { caloriesKcal: 100 },
+      payload: { caloriesKcal: 200 },
+    });
+  });
+
+  it('adds it again once the delete was uploaded', () => {
+    const [item] = enqueueRestore('diet', meal('a', 100));
+    expect(item.op).toBeUndefined();
+    expect(item.payload).toMatchObject({ id: 'a' });
   });
 });
 

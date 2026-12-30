@@ -122,9 +122,7 @@ export function listWaterTaps(day: WaterEntry | undefined): { taps: WaterTap[]; 
 /** Put records that have not been uploaded yet back on top of freshly pulled sheet data. */
 export function mergePendingIntoPulled(pulled: SheetData, queued: PendingSyncItem[]): SheetData {
   // The same item may be listed twice, or be in the sheet already; count it once.
-  const pending = [...new Map(queued.map((p) => [p.id, p])).values()].filter(
-    (p) => !isAlreadyInSheet(p, pulled),
-  );
+  const pending = settleQueue([...new Map(queued.map((p) => [p.id, p])).values()], pulled);
 
   return {
     bodyMetrics: overlay('body', pulled.bodyMetrics, pending).sort((a, b) =>
@@ -175,4 +173,35 @@ export function isAlreadyInSheet(item: PendingSyncItem, sheet: SheetData): boole
     );
   }
   return find(entry).length > 0;
+}
+
+/**
+ * Combine an edit or delete with the queued change it follows, when that one never reached the
+ * sheet. Null when nothing is left to write (added, then deleted).
+ */
+export function foldChange(earlier: PendingSyncItem, later: PendingSyncItem): PendingSyncItem | null {
+  if (earlier.op) return { ...later, before: earlier.before };
+  if (later.op === 'delete') return null;
+  const { op: _op, before: _before, ...added } = later;
+  return added;
+}
+
+/** What still has to be written, given what the sheet holds now. */
+export function settleQueue(items: PendingSyncItem[], sheet: SheetData): PendingSyncItem[] {
+  const todo: PendingSyncItem[] = [];
+  for (const item of items) {
+    const { type, before } = item;
+    const i = before
+      ? todo.findIndex(
+          (x) =>
+            x.type === type &&
+            x.op !== 'delete' &&
+            entryKey(type as RecordType, x.payload as RecordEntry) ===
+              entryKey(type as RecordType, before),
+        )
+      : -1;
+    const change = i >= 0 ? foldChange(todo.splice(i, 1)[0], item) : item;
+    if (change && !isAlreadyInSheet(change, sheet)) todo.push(change);
+  }
+  return todo;
 }

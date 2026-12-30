@@ -14,7 +14,7 @@ import {
   WorkoutTemplate,
   parseOkokRow,
 } from '../types/fitness';
-import { entryKey } from './pendingMerge';
+import { SheetData, entryKey, foldChange, settleQueue } from './pendingMerge';
 import { DEFAULT_TEMPLATES, PRESET_EXERCISES } from '../data/exercises';
 
 const KEYS = {
@@ -40,6 +40,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dailyProteinGoalG: 140,
   weeklySetGoalMin: 8,
   weeklySetGoalMax: 16,
+  theme: 'auto',
+  waterCupMl: 1200,
   syncMode: 'local_demo',
 };
 
@@ -157,7 +159,7 @@ export function enqueuePendingSync(
       : current;
   const next: PendingSyncItem[] = [
     ...filtered,
-    { id: `${type}_${payload.id}_${Date.now()}${Math.random().toString(36).slice(2, 6)}`, type, payload, createdAt: new Date().toISOString() },
+    { id: newQueueId(type, payload), type, payload, createdAt: new Date().toISOString() },
   ];
   savePendingSync(next);
   return next;
@@ -181,31 +183,89 @@ export function enqueuePendingSyncMany(
   return next;
 }
 
+/**
+ * Items being written to the sheet right now. They may already be there, so a later change must
+ * not fold into them (a delete would cancel an addition the sheet is about to receive).
+ */
+let uploading: ReadonlySet<string> = new Set();
+
+export function setUploading(items: PendingSyncItem[]): void {
+  uploading = new Set(items.map((x) => x.id));
+}
+
+export function isUploading(id: string): boolean {
+  return uploading.has(id);
+}
+
+const newQueueId = (type: PendingSyncItem['type'], entry: { id: string }) =>
+  `${type}_${entry.id}_${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
+
+/** Newest queued change that leaves this record in place. */
+function findQueued(type: RecordType, entry: RecordEntry): PendingSyncItem | undefined {
+  return loadPendingSync()
+    .reverse()
+    .find(
+      (item) =>
+        item.type === type &&
+        item.op !== 'delete' &&
+        entryKey(type, item.payload as RecordEntry) === entryKey(type, entry),
+    );
+}
+
 /** Queue an edit, or a delete when `after` is null, folding it into any change still queued. */
 export function enqueueRecordChange(
   type: RecordType,
   before: RecordEntry,
   after: RecordEntry | null,
 ): PendingSyncItem[] {
-  const isSame = (item: PendingSyncItem) =>
-    item.type === type &&
-    item.op !== 'delete' &&
-    entryKey(type, item.payload as RecordEntry) === entryKey(type, before);
-  const current = loadPendingSync();
-  const queued = current.find(isSame);
-  const next = current.filter((item) => item !== queued);
-  const isNewRecord = queued !== undefined && !queued.op;
-  const inSheet = queued?.before ?? before;
+  const queued = findQueued(type, before);
+  const change: PendingSyncItem = {
+    id: newQueueId(type, before),
+    type,
+    op: after ? 'update' : 'delete',
+    payload: after ?? before,
+    before: (queued?.payload as RecordEntry) ?? before,
+    createdAt: new Date().toISOString(),
+  };
+  const canFold = queued && !isUploading(queued.id);
+  const folded = canFold ? foldChange(queued, change) : change;
+  const next = loadPendingSync().filter((item) => !canFold || item.id !== queued.id);
+  if (folded) next.push(folded);
+  savePendingSync(next);
+  return next;
+}
 
-  if (after || !isNewRecord) {
-    next.push({
-      id: `${type}_${before.id}_${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
-      type,
-      payload: after ?? inSheet,
-      createdAt: new Date().toISOString(),
-      ...(isNewRecord ? {} : { op: after ? 'update' : 'delete', before: inSheet }),
-    });
-  }
+/** Queue bringing a deleted record back, cancelling the delete if it is still waiting. */
+export function enqueueRestore(type: RecordType, entry: RecordEntry): PendingSyncItem[] {
+  const deletion = loadPendingSync().find(
+    (item) =>
+      item.type === type &&
+      item.op === 'delete' &&
+      !isUploading(item.id) &&
+      entryKey(type, item.payload as RecordEntry) === entryKey(type, entry),
+  );
+  if (!deletion) return enqueuePendingSync(type, entry);
+  const next = removePendingSync([deletion.id]);
+  const inSheet = deletion.before as RecordEntry;
+  // It had an edit that was not uploaded yet: queue that edit again.
+  return JSON.stringify(inSheet) === JSON.stringify(entry)
+    ? next
+    : enqueueRecordChange(type, inSheet, entry);
+}
+
+/**
+ * Drop queued changes the sheet already has or that cancel out. Returns what is left to write.
+ * Items `isReadable` rejects are kept as they are: the sheet's part about them was not read.
+ */
+export function settlePendingSync(
+  sheet: SheetData,
+  isReadable: (item: PendingSyncItem) => boolean = () => true,
+): PendingSyncItem[] {
+  const items = loadPendingSync();
+  const next = [
+    ...items.filter((item) => !isReadable(item)),
+    ...settleQueue(items.filter(isReadable), sheet),
+  ];
   savePendingSync(next);
   return next;
 }

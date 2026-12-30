@@ -35,18 +35,18 @@ interface ScaleAndScanPageProps {
 type MetricKey = Exclude<keyof BodyMetricEntry, 'id' | 'date' | 'time'>;
 
 const METRIC_OPTIONS: { key: MetricKey; label: string; unit: string; color: string }[] = [
-  { key: 'weightKg', label: '體重', unit: 'kg', color: '#10B981' },
-  { key: 'bodyFatPct', label: '脂肪率', unit: '%', color: '#F97316' },
-  { key: 'fatMassKg', label: '脂肪重量', unit: 'kg', color: '#F97316' },
-  { key: 'skeletalMuscleKg', label: '骨骼肌重量', unit: 'kg', color: '#38BDF8' },
-  { key: 'muscleMassKg', label: '肌肉重量', unit: 'kg', color: '#38BDF8' },
-  { key: 'visceralFat', label: '內臟脂肪率', unit: '', color: '#F43F5E' },
-  { key: 'waterPct', label: '水分比例', unit: '%', color: '#06B6D4' },
-  { key: 'bmrKcal', label: '基礎代謝率', unit: 'kcal', color: '#EAB308' },
+  { key: 'weightKg', label: '體重', unit: 'kg', color: 'rgb(var(--fat))' },
+  { key: 'bodyFatPct', label: '脂肪率', unit: '%', color: 'rgb(var(--cardio))' },
+  { key: 'fatMassKg', label: '脂肪重量', unit: 'kg', color: 'rgb(var(--cardio))' },
+  { key: 'skeletalMuscleKg', label: '骨骼肌重量', unit: 'kg', color: 'rgb(var(--strength))' },
+  { key: 'muscleMassKg', label: '肌肉重量', unit: 'kg', color: 'rgb(var(--strength))' },
+  { key: 'visceralFat', label: '內臟脂肪率', unit: '', color: 'rgb(var(--alert))' },
+  { key: 'waterPct', label: '水分比例', unit: '%', color: 'rgb(var(--cyan))' },
+  { key: 'bmrKcal', label: '基礎代謝率', unit: 'kcal', color: 'rgb(var(--amber))' },
   { key: 'leanBodyMassKg', label: '去脂體重', unit: 'kg', color: '#A78BFA' },
-  { key: 'proteinPct', label: '蛋白質', unit: '%', color: '#34D399' },
-  { key: 'bmi', label: 'BMI', unit: '', color: '#94A3B8' },
-  { key: 'bodyAge', label: '身體年齡', unit: '歲', color: '#FB7185' },
+  { key: 'proteinPct', label: '蛋白質', unit: '%', color: 'rgb(var(--fat))' },
+  { key: 'bmi', label: 'BMI', unit: '', color: 'rgb(var(--mute))' },
+  { key: 'bodyAge', label: '身體年齡', unit: '歲', color: 'rgb(var(--alert))' },
 ];
 
 const shown = (value: number, unit: string) => (value > 0 ? `${value}${unit}` : '--');
@@ -185,7 +185,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-white">體重數據管理與匯入</h2>
-            <p className="mt-0.5 text-xs text-slate-400">
+            <p className="mt-0.5 text-sm text-slate-400">
               可自行透過 Gemini 整理進 Google Sheets 後一鍵同步，或直接在此手動輸入 / 匯入 OKOK CSV。
             </p>
           </div>
@@ -202,14 +202,14 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
             />
             <button
               onClick={() => csvInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-borderSubtle bg-canvas/70 px-3 py-2 text-xs font-bold text-slate-200 hover:border-fat/50 hover:text-fat"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-borderSubtle bg-canvas/70 px-3 py-2 text-sm font-bold text-slate-200 hover:border-fat/50 hover:text-fat"
             >
               <FileSpreadsheet className="h-4 w-4 text-fat" />
               匯入 CSV
             </button>
             <button
               onClick={onOpenSettings}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-fat/20 px-3 py-2 text-xs font-bold text-fat hover:bg-fat/30"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-fat/20 px-3 py-2 text-sm font-bold text-fat hover:bg-fat/30"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               試算表同步
@@ -219,82 +219,82 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
 
         <form onSubmit={handleManualSubmit} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div>
-            <label className="mb-1 block text-xs text-slate-400">日期</label>
+            <label className="mb-1 block text-sm text-slate-400">日期</label>
             <input
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-xs text-white"
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm text-white"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">時間</label>
+            <label className="mb-1 block text-sm text-slate-400">時間</label>
             <input
               type="time"
               value={time}
               onChange={(e) => setTime(e.target.value)}
-              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-xs text-white"
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm text-white"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">體重 (kg)</label>
+            <label className="mb-1 block text-sm text-slate-400">體重 (kg)</label>
             <input
               type="number"
               step="0.05"
               value={weightKg}
               placeholder={lastValueHint('weightKg')}
               onChange={(e) => setWeightKg(e.target.value)}
-              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm font-bold text-fat"
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-base font-bold text-fat"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">體脂率 (%)</label>
+            <label className="mb-1 block text-sm text-slate-400">體脂率 (%)</label>
             <input
               type="number"
               step="0.1"
               value={bodyFatPct}
               placeholder={lastValueHint('bodyFatPct')}
               onChange={(e) => setBodyFatPct(e.target.value)}
-              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm font-bold text-cardio"
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-base font-bold text-cardio"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">骨骼肌重量 (kg)</label>
+            <label className="mb-1 block text-sm text-slate-400">骨骼肌重量 (kg)</label>
             <input
               type="number"
               step="0.1"
               value={skeletalMuscleKg}
               placeholder={lastValueHint('skeletalMuscleKg')}
               onChange={(e) => setSkeletalMuscleKg(e.target.value)}
-              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm font-bold text-strength"
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-base font-bold text-strength"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">水分比例 (%)</label>
+            <label className="mb-1 block text-sm text-slate-400">水分比例 (%)</label>
             <input
               type="number"
               step="0.1"
               value={waterPct}
               placeholder={lastValueHint('waterPct')}
               onChange={(e) => setWaterPct(e.target.value)}
-              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm text-white"
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-base text-white"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">基礎代謝 (kcal)</label>
+            <label className="mb-1 block text-sm text-slate-400">基礎代謝 (kcal)</label>
             <input
               type="number"
               step="0.1"
               value={bmrKcal}
               placeholder={lastValueHint('bmrKcal')}
               onChange={(e) => setBmrKcal(e.target.value)}
-              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-sm text-white"
+              className="w-full rounded-xl border border-borderSubtle bg-canvas/80 px-3 py-2 text-base text-white"
             />
           </div>
           <div className="flex items-end">
             <button
               type="submit"
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-fat py-2.5 text-xs font-bold text-canvas hover:opacity-90 active:scale-[0.98]"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-fat py-2.5 text-sm font-bold text-canvas hover:opacity-90 active:scale-[0.98]"
             >
               {!editing && <Plus className="h-4 w-4" />}
               {editing ? '儲存修改' : '新增紀錄'}
@@ -303,19 +303,19 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
         </form>
 
         {editing && (
-          <button onClick={cancelEdit} className="w-full py-1 text-xs font-semibold text-slate-400">
+          <button onClick={cancelEdit} className="w-full py-1 text-sm font-semibold text-slate-400">
             取消修改 {editing.date} {editing.time}
           </button>
         )}
 
         {errorMsg && (
-          <div className="rounded-xl border border-alert/30 bg-alert/10 px-3 py-2 text-xs text-alert">
+          <div className="rounded-xl border border-alert/30 bg-alert/10 px-3 py-2 text-sm text-alert">
             {errorMsg}
           </div>
         )}
 
         {successMsg && (
-          <div className="flex items-center gap-2 rounded-xl border border-fat/30 bg-fat/15 px-3 py-2 text-xs font-semibold text-fat">
+          <div className="flex items-center gap-2 rounded-xl border border-fat/30 bg-fat/15 px-3 py-2 text-sm font-semibold text-fat">
             <CheckCircle2 className="h-4 w-4" />
             {successMsg}
           </div>
@@ -325,8 +325,8 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
       {/* 19-metric Trend Explorer */}
       <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-white">19 項體組成指標趨勢</h3>
-          <span className="text-xs font-bold" style={{ color: activeMetricInfo.color }}>
+          <h3 className="text-base font-bold text-white">19 項體組成指標趨勢</h3>
+          <span className="text-sm font-bold" style={{ color: activeMetricInfo.color }}>
             最新：{latestMeasured(sortedBody, selectedMetric)?.[selectedMetric] ?? '--'} {activeMetricInfo.unit}
           </span>
         </div>
@@ -336,7 +336,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
             <button
               key={opt.key}
               onClick={() => setSelectedMetric(opt.key)}
-              className={`shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+              className={`shrink-0 rounded-lg px-2.5 py-1.5 text-sm font-semibold transition ${
                 selectedMetric === opt.key
                   ? 'bg-elevated text-white border border-strength/50'
                   : 'bg-canvas text-slate-400 hover:text-slate-200'
@@ -350,24 +350,24 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
         <div className="h-56 w-full">
           {sortedBody.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-borderSubtle bg-canvas/40 text-center">
-              <p className="text-sm font-semibold text-slate-300">尚無體組成數據</p>
-              <p className="mt-1 text-xs text-slate-500">請從上方手動新增、匯入 OKOK CSV，或同步 Google Sheet</p>
+              <p className="text-base font-semibold text-slate-300">尚無體組成數據</p>
+              <p className="mt-1 text-sm text-slate-500">請從上方手動新增、匯入 OKOK CSV，或同步 Google Sheet</p>
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={metricSeries} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
                 <XAxis
                   dataKey="date"
                   tickFormatter={(d) => String(d).slice(5)}
-                  stroke="#64748B"
-                  fontSize={11}
+                  stroke="rgb(var(--mute))"
+                  fontSize={13}
                 />
-                <YAxis domain={['auto', 'auto']} stroke="#64748B" fontSize={11} />
+                <YAxis domain={['auto', 'auto']} stroke="rgb(var(--mute))" fontSize={13} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#131A26',
-                    borderColor: '#263246',
+                    backgroundColor: 'rgb(var(--surface))',
+                    borderColor: 'rgb(var(--line))',
                     borderRadius: '12px',
                     fontSize: '12px',
                   }}
@@ -391,7 +391,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
       {/* History with edit / delete */}
       {sortedBody.length > 0 && (
         <section className="rounded-2xl border border-borderSubtle bg-surface p-4">
-          <h3 className="text-sm font-bold text-white">體重紀錄</h3>
+          <h3 className="text-base font-bold text-white">體重紀錄</h3>
           <ul className="divide-y divide-borderSubtle">
             {[...sortedBody]
               .reverse()
@@ -399,15 +399,15 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
               .map((b, idx) => (
                 <li key={`${b.id}_${idx}`} className="flex items-center py-1.5">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-slate-100">
+                    <p className="text-base font-semibold text-slate-100">
                       {b.weightKg} kg
                       {b.bodyFatPct > 0 && (
-                        <span className="ml-2 text-xs font-normal text-slate-400">
+                        <span className="ml-2 text-sm font-normal text-slate-400">
                           體脂 {b.bodyFatPct}%
                         </span>
                       )}
                     </p>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-sm text-slate-400">
                       {b.date} {b.time}
                     </p>
                   </div>
@@ -435,7 +435,7 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
           {sortedBody.length > historyLimit && (
             <button
               onClick={() => setHistoryLimit(historyLimit + 20)}
-              className="w-full py-2.5 text-xs font-semibold text-strength"
+              className="w-full py-2.5 text-sm font-semibold text-strength"
             >
               顯示更早的紀錄（{sortedBody.length - historyLimit}）
             </button>
@@ -447,8 +447,8 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
       {latest && (
         <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white">OKOK38604394 完整 19 項最新數值</h3>
-            <span className="text-[11px] text-slate-400">
+            <h3 className="text-base font-bold text-white">OKOK38604394 完整 19 項最新數值</h3>
+            <span className="text-[13px] text-slate-400">
               {latest.date} {latest.time}
             </span>
           </div>
@@ -473,8 +473,8 @@ export const ScaleAndScanPage: React.FC<ScaleAndScanPageProps> = ({
               ['身體年齡', shown(latest.bodyAge, ' 歲')],
             ].map(([label, val]) => (
               <div key={label} className="rounded-xl bg-elevated/70 px-3 py-2">
-                <p className="text-[10px] text-slate-400">{label}</p>
-                <p className="mt-0.5 text-sm font-bold text-slate-100">{val}</p>
+                <p className="text-[13px] text-slate-400">{label}</p>
+                <p className="mt-0.5 text-base font-bold text-slate-100">{val}</p>
               </div>
             ))}
           </div>

@@ -216,6 +216,8 @@ export interface AppSettings {
   dailyProteinGoalG: number;
   weeklySetGoalMin: number;
   weeklySetGoalMax: number;
+  theme: 'auto' | 'light' | 'dark';
+  waterCupMl: number; // what one tap on the water button adds
   lastSyncedAt?: string;
   syncMode: 'local_demo' | 'google_sheets';
 }
@@ -283,6 +285,16 @@ export function normalizeDate(raw: string): string {
 export function normalizeTime(raw: string): string {
   const m = raw.trim().match(/^(\d{1,2}):(\d{2})/);
   return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
+}
+
+/** Which meal a time most likely belongs to. */
+export function mealTypeAt(time: string): MealType {
+  if (time < '05:00') return '宵夜';
+  if (time < '10:30') return '早餐';
+  if (time < '15:00') return '午餐';
+  if (time < '17:00') return '點心';
+  if (time < '21:30') return '晚餐';
+  return '宵夜';
 }
 
 /** Suggested daily water: 30 ml per kg, rounded to 100. */

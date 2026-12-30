@@ -188,7 +188,7 @@ export const DietPage: React.FC<DietPageProps> = ({
             max={today}
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="h-10 rounded-lg bg-elevated px-2.5 text-sm font-bold text-white focus:outline-none"
+            className="h-10 rounded-lg bg-elevated px-2.5 text-base font-bold text-white focus:outline-none"
           />
           <button
             onClick={() => shiftDate(1)}
@@ -204,14 +204,14 @@ export const DietPage: React.FC<DietPageProps> = ({
           <button
             onClick={onRefresh}
             disabled={isSyncing}
-            className="inline-flex items-center gap-1 rounded-xl border border-fat/40 bg-fat/15 px-3 py-1.5 text-xs font-bold text-fat hover:bg-fat/25 disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-xl border border-fat/40 bg-fat/15 px-3 py-1.5 text-sm font-bold text-fat hover:bg-fat/25 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
             更新
           </button>
           <button
             onClick={() => (showForm ? resetForm() : setShowForm(true))}
-            className="inline-flex items-center gap-1 rounded-xl bg-cardio px-3 py-1.5 text-xs font-bold text-canvas hover:opacity-90"
+            className="inline-flex items-center gap-1 rounded-xl bg-cardio px-3 py-1.5 text-sm font-bold text-canvas hover:opacity-90"
           >
             <Plus className="h-3.5 w-3.5" />
             手動新增
@@ -220,7 +220,7 @@ export const DietPage: React.FC<DietPageProps> = ({
       </div>
 
       {successMsg && (
-        <div className="flex items-center gap-2 rounded-xl border border-fat/30 bg-fat/15 px-3.5 py-2.5 text-xs font-semibold text-fat">
+        <div className="flex items-center gap-2 rounded-xl border border-fat/30 bg-fat/15 px-3.5 py-2.5 text-sm font-semibold text-fat">
           <CheckCircle2 className="h-4 w-4" />
           {successMsg}
         </div>
@@ -230,14 +230,14 @@ export const DietPage: React.FC<DietPageProps> = ({
       <div className="rounded-2xl border border-borderSubtle bg-gradient-to-br from-surface to-elevated p-5 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs text-slate-400">當日攝取熱量</p>
+            <p className="text-sm text-slate-400">當日攝取熱量</p>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="text-3xl font-extrabold text-white">{Math.round(totals.kcal).toLocaleString()}</span>
-              <span className="text-xs text-slate-400">/ {dailyCalorieGoal.toLocaleString()} kcal</span>
+              <span className="text-sm text-slate-400">/ {dailyCalorieGoal.toLocaleString()} kcal</span>
             </div>
           </div>
           <div className="text-right">
-            <p className="text-xs text-slate-400">剩餘額度</p>
+            <p className="text-sm text-slate-400">剩餘額度</p>
             <p className={`mt-1 text-lg font-extrabold ${remainKcal >= 0 ? 'text-fat' : 'text-alert'}`}>
               {remainKcal >= 0 ? `${remainKcal} kcal` : `超標 ${Math.abs(remainKcal)} kcal`}
             </p>
@@ -255,38 +255,38 @@ export const DietPage: React.FC<DietPageProps> = ({
         {/* Macros */}
         <div className="grid grid-cols-3 gap-2.5">
           <div className="rounded-xl bg-canvas/60 p-3">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <div className="flex items-center justify-between text-[13px] text-slate-400">
               <span>蛋白質</span>
               <span className="text-strength font-bold">{proteinPct}%</span>
             </div>
             <p className="mt-1 text-base font-bold text-strength">
-              {totals.protein.toFixed(0)} <span className="text-[11px] font-normal text-slate-400">/ {dailyProteinGoalG}g</span>
+              {totals.protein.toFixed(0)} <span className="text-[13px] font-normal text-slate-400">/ {dailyProteinGoalG}g</span>
             </p>
-            <p className="text-[10px] text-slate-500">
+            <p className="text-[13px] text-slate-500">
               {proteinPerKg ? `${proteinPerKg} g/kg 體重` : '建議 1.4–2.0 g/kg'}
             </p>
           </div>
 
           <div className="rounded-xl bg-canvas/60 p-3">
-            <p className="text-[11px] text-slate-400">碳水化合物</p>
+            <p className="text-[13px] text-slate-400">碳水化合物</p>
             <p className="mt-1 text-base font-bold text-amber-300">
-              {totals.carbs.toFixed(0)} <span className="text-[11px] font-normal text-slate-400">g</span>
+              {totals.carbs.toFixed(0)} <span className="text-[13px] font-normal text-slate-400">g</span>
             </p>
-            <p className="text-[10px] text-slate-500">纖維 {totals.fiber.toFixed(1)} g</p>
+            <p className="text-[13px] text-slate-500">纖維 {totals.fiber.toFixed(1)} g</p>
           </div>
 
           <div className="rounded-xl bg-canvas/60 p-3">
-            <p className="text-[11px] text-slate-400">脂肪</p>
+            <p className="text-[13px] text-slate-400">脂肪</p>
             <p className="mt-1 text-base font-bold text-cardio">
-              {totals.fat.toFixed(0)} <span className="text-[11px] font-normal text-slate-400">g</span>
+              {totals.fat.toFixed(0)} <span className="text-[13px] font-normal text-slate-400">g</span>
             </p>
-            <p className="text-[10px] text-slate-500">糖 {totals.sugar.toFixed(1)} g</p>
+            <p className="text-[13px] text-slate-500">糖 {totals.sugar.toFixed(1)} g</p>
           </div>
         </div>
 
         {/* Sodium Water Retention Watch */}
         <div
-          className={`flex items-center justify-between rounded-xl px-3.5 py-2 text-xs ${
+          className={`flex items-center justify-between rounded-xl px-3.5 py-2 text-sm ${
             totals.sodium >= 2300
               ? 'border border-amber-500/30 bg-amber-500/15 text-amber-300'
               : 'bg-canvas/60 text-slate-300'
@@ -325,17 +325,17 @@ export const DietPage: React.FC<DietPageProps> = ({
                   <Droplets className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white">{selectedDate === today ? '今日飲水量' : `${selectedDate} 飲水量`}</h3>
-                  <p className="text-[10px] text-slate-400">
+                  <h3 className="text-base font-bold text-white">{selectedDate === today ? '今日飲水量' : `${selectedDate} 飲水量`}</h3>
+                  <p className="text-[13px] text-slate-400">
                     建議 {goalMl.toLocaleString()} ml（運動日可再 +500–800 ml）
                   </p>
                 </div>
               </div>
-              <div className="text-right">
+              <div className="shrink-0 text-right">
                 <p className="text-lg font-extrabold text-cyan-400">
-                  {currentWater.toLocaleString()} <span className="text-[11px] font-normal text-slate-400">ml</span>
+                  {currentWater.toLocaleString()} <span className="text-[13px] font-normal text-slate-400">ml</span>
                 </p>
-                <p className="text-[10px] text-slate-500">{waterPct}% 達標</p>
+                <p className="text-[13px] text-slate-500">{waterPct}% 達標</p>
               </div>
             </div>
 
@@ -358,14 +358,14 @@ export const DietPage: React.FC<DietPageProps> = ({
                   key={btn.label}
                   type="button"
                   onClick={() => addWater(btn.delta)}
-                  className={`rounded-xl py-2.5 text-xs font-bold transition active:scale-95 ${btn.style}`}
+                  className={`rounded-xl py-2.5 text-sm font-bold transition active:scale-95 ${btn.style}`}
                 >
                   {btn.label}
                 </button>
               ))}
             </div>
 
-            <label className="flex items-center justify-between gap-3 text-xs text-slate-400">
+            <label className="flex items-center justify-between gap-3 text-sm text-slate-400">
               <span>
                 喝水時間
                 <span className="ml-1 text-slate-500">
@@ -383,7 +383,7 @@ export const DietPage: React.FC<DietPageProps> = ({
             {(taps.length > 0 || otherMl !== 0) && (
               <ul className="divide-y divide-borderSubtle border-t border-borderSubtle">
                 {taps.map((tap) => (
-                  <li key={tap.id} className="flex items-center gap-3 text-sm">
+                  <li key={tap.id} className="flex items-center gap-3 text-base">
                     <span className="w-14 tabular-nums text-slate-400">{tap.time || '--:--'}</span>
                     <span className="flex-1 font-semibold text-slate-100">
                       {tap.deltaMl.toLocaleString()} ml
@@ -399,7 +399,7 @@ export const DietPage: React.FC<DietPageProps> = ({
                   </li>
                 ))}
                 {otherMl !== 0 && (
-                  <li className="flex h-11 items-center gap-3 text-sm">
+                  <li className="flex h-11 items-center gap-3 text-base">
                     <span className="w-14 text-slate-500">--:--</span>
                     <span className="text-slate-400">
                       {otherMl.toLocaleString()} ml（{otherMl > 0 ? '沒有記錄時間' : '其他調整'}）
@@ -417,14 +417,14 @@ export const DietPage: React.FC<DietPageProps> = ({
         <form
           ref={formRef}
           onSubmit={handleSubmit} className="rounded-2xl border border-cardio/30 bg-surface p-4 space-y-3">
-          <h3 className="text-sm font-bold text-white">{editing ? '修改這一餐' : '手動新增一餐'}</h3>
+          <h3 className="text-base font-bold text-white">{editing ? '修改這一餐' : '手動新增一餐'}</h3>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
             {MEAL_TYPES.map((m) => (
               <button
                 type="button"
                 key={m}
                 onClick={() => setMealType(m)}
-                className={`rounded-lg py-1.5 text-xs font-bold ${
+                className={`rounded-lg py-1.5 text-sm font-bold ${
                   mealType === m ? 'bg-cardio text-canvas' : 'bg-elevated text-slate-300'
                 }`}
               >
@@ -434,86 +434,86 @@ export const DietPage: React.FC<DietPageProps> = ({
           </div>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             <div className="col-span-2 sm:col-span-2">
-              <label className="mb-1 block text-[11px] text-slate-400">餐點名稱</label>
+              <label className="mb-1 block text-[13px] text-slate-400">餐點名稱</label>
               <input
                 type="text"
                 placeholder="例如：無糖乳清 1 匙"
                 value={foodName}
                 onChange={(e) => setFoodName(e.target.value)}
                 required
-                className="w-full rounded-xl bg-elevated px-3 py-2 text-xs text-white"
+                className="w-full rounded-xl bg-elevated px-3 py-2 text-sm text-white"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-slate-400">日期</label>
+              <label className="mb-1 block text-[13px] text-slate-400">日期</label>
               <input
                 type="date"
                 max={today}
                 value={mealDate ?? selectedDate}
                 onChange={(e) => setMealDate(e.target.value || null)}
-                className="w-full rounded-xl bg-elevated px-3 py-2 text-xs text-white"
+                className="w-full rounded-xl bg-elevated px-3 py-2 text-sm text-white"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-slate-400">時間</label>
+              <label className="mb-1 block text-[13px] text-slate-400">時間</label>
               <input
                 type="time"
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
-                className="w-full rounded-xl bg-elevated px-3 py-2 text-xs text-white"
+                className="w-full rounded-xl bg-elevated px-3 py-2 text-sm text-white"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-slate-400">熱量 (kcal)*</label>
+              <label className="mb-1 block text-[13px] text-slate-400">熱量 (kcal)*</label>
               <input
                 type="number"
                 value={calories}
                 onChange={(e) => setCalories(e.target.value)}
                 required
-                className="w-full rounded-xl bg-elevated px-3 py-2 text-xs font-bold text-fat"
+                className="w-full rounded-xl bg-elevated px-3 py-2 text-sm font-bold text-fat"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-slate-400">蛋白質 (g)</label>
+              <label className="mb-1 block text-[13px] text-slate-400">蛋白質 (g)</label>
               <input
                 type="number"
                 step="0.1"
                 value={protein}
                 onChange={(e) => setProtein(e.target.value)}
-                className="w-full rounded-xl bg-elevated px-3 py-2 text-xs font-bold text-strength"
+                className="w-full rounded-xl bg-elevated px-3 py-2 text-sm font-bold text-strength"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-slate-400">碳水 (g)</label>
+              <label className="mb-1 block text-[13px] text-slate-400">碳水 (g)</label>
               <input
                 type="number"
                 step="0.1"
                 value={carbs}
                 onChange={(e) => setCarbs(e.target.value)}
-                className="w-full rounded-xl bg-elevated px-3 py-2 text-xs text-white"
+                className="w-full rounded-xl bg-elevated px-3 py-2 text-sm text-white"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-slate-400">脂肪 (g)</label>
+              <label className="mb-1 block text-[13px] text-slate-400">脂肪 (g)</label>
               <input
                 type="number"
                 step="0.1"
                 value={fat}
                 onChange={(e) => setFat(e.target.value)}
-                className="w-full rounded-xl bg-elevated px-3 py-2 text-xs text-white"
+                className="w-full rounded-xl bg-elevated px-3 py-2 text-sm text-white"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-slate-400">鈉 (mg, 選填)</label>
+              <label className="mb-1 block text-[13px] text-slate-400">鈉 (mg, 選填)</label>
               <input
                 type="number"
                 value={sodium}
                 onChange={(e) => setSodium(e.target.value)}
-                className="w-full rounded-xl bg-elevated px-3 py-2 text-xs text-white"
+                className="w-full rounded-xl bg-elevated px-3 py-2 text-sm text-white"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-slate-400">纖維 / 糖 (g, 選填)</label>
+              <label className="mb-1 block text-[13px] text-slate-400">纖維 / 糖 (g, 選填)</label>
               <div className="grid grid-cols-2 gap-1.5">
                 <input
                   type="number"
@@ -521,7 +521,7 @@ export const DietPage: React.FC<DietPageProps> = ({
                   placeholder="纖維"
                   value={fiber}
                   onChange={(e) => setFiber(e.target.value)}
-                  className="w-full rounded-xl bg-elevated px-2 py-2 text-xs text-white"
+                  className="w-full rounded-xl bg-elevated px-2 py-2 text-sm text-white"
                 />
                 <input
                   type="number"
@@ -529,7 +529,7 @@ export const DietPage: React.FC<DietPageProps> = ({
                   placeholder="糖"
                   value={sugar}
                   onChange={(e) => setSugar(e.target.value)}
-                  className="w-full rounded-xl bg-elevated px-2 py-2 text-xs text-white"
+                  className="w-full rounded-xl bg-elevated px-2 py-2 text-sm text-white"
                 />
               </div>
             </div>
@@ -539,11 +539,11 @@ export const DietPage: React.FC<DietPageProps> = ({
             placeholder="備註（選填，例如：半飯去皮）"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            className="w-full rounded-xl bg-elevated px-3 py-2 text-xs text-white"
+            className="w-full rounded-xl bg-elevated px-3 py-2 text-sm text-white"
           />
           <button
             type="submit"
-            className="w-full rounded-xl bg-cardio py-2.5 text-xs font-bold text-canvas hover:opacity-90"
+            className="w-full rounded-xl bg-cardio py-2.5 text-sm font-bold text-canvas hover:opacity-90"
           >
             {editing ? '儲存修改' : '儲存此餐紀錄'}
           </button>
@@ -551,7 +551,7 @@ export const DietPage: React.FC<DietPageProps> = ({
             <button
               type="button"
               onClick={resetForm}
-              className="w-full py-2 text-xs font-semibold text-slate-400"
+              className="w-full py-2 text-sm font-semibold text-slate-400"
             >
               取消
             </button>
@@ -562,14 +562,14 @@ export const DietPage: React.FC<DietPageProps> = ({
       {/* Meal List */}
       <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-white">{selectedDate} 餐點明細（{dayEntries.length}）</h3>
-          <span className="text-[11px] text-slate-400">拍照給 Gemini 寫入 `Diet_Log` 後按更新</span>
+          <h3 className="text-base font-bold text-white">{selectedDate} 餐點明細（{dayEntries.length}）</h3>
+          <span className="text-[13px] text-slate-400">拍照給 Gemini 寫入 `Diet_Log` 後按更新</span>
         </div>
 
         {dayEntries.length === 0 ? (
           <div className="rounded-xl border border-dashed border-borderSubtle bg-canvas/40 py-8 text-center">
-            <p className="text-sm font-semibold text-slate-300">這一天尚無飲食紀錄</p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="text-base font-semibold text-slate-300">這一天尚無飲食紀錄</p>
+            <p className="mt-1 text-sm text-slate-500">
               可拍照交給 Gemini 填入 Google Sheet「Diet_Log」，或按上方「手動新增」補登
             </p>
           </div>
@@ -580,26 +580,26 @@ export const DietPage: React.FC<DietPageProps> = ({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-md bg-cardio/20 px-2 py-0.5 text-[10px] font-bold text-cardio">
+                      <span className="rounded-md bg-cardio/20 px-2 py-0.5 text-[13px] font-bold text-cardio">
                         {item.mealType}
                       </span>
-                      <span className="text-sm font-bold text-white">{item.foodName}</span>
+                      <span className="text-base font-bold text-white">{item.foodName}</span>
                       {item.confidence && (
-                        <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${CONFIDENCE_STYLE[item.confidence]}`}>
+                        <span className={`rounded-md px-1.5 py-0.5 text-[13px] font-semibold ${CONFIDENCE_STYLE[item.confidence]}`}>
                           可信度：{item.confidence}
                         </span>
                       )}
                     </div>
                     {item.portionNote && (
-                      <p className="mt-1 text-[11px] text-slate-400">{item.portionNote}</p>
+                      <p className="mt-1 text-[13px] text-slate-400">{item.portionNote}</p>
                     )}
                   </div>
                   <div className="shrink-0 text-right">
-                    <p className="text-sm font-extrabold text-white">{Math.round(item.caloriesKcal)} kcal</p>
-                    <p className="text-[10px] text-slate-500">{item.time}</p>
+                    <p className="text-base font-extrabold text-white">{Math.round(item.caloriesKcal)} kcal</p>
+                    <p className="text-[13px] text-slate-500">{item.time}</p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
+                <div className="flex flex-wrap items-center gap-3 text-[13px] text-slate-300">
                   <span className="text-strength font-semibold">蛋白 {item.proteinG}g</span>
                   <span className="text-amber-300">碳水 {item.carbsG}g</span>
                   <span className="text-cardio">脂肪 {item.fatG}g</span>
@@ -607,7 +607,7 @@ export const DietPage: React.FC<DietPageProps> = ({
                   {item.fiberG !== undefined && <span className="text-slate-400">纖維 {item.fiberG}g</span>}
                   {item.sugarG !== undefined && <span className="text-slate-400">糖 {item.sugarG}g</span>}
                 </div>
-                {item.notes && <p className="text-[10px] text-slate-500">備註：{item.notes}</p>}
+                {item.notes && <p className="text-[13px] text-slate-500">備註：{item.notes}</p>}
                 <div className="-mb-2 -mr-2 flex justify-end">
                   <button
                     onClick={() => startEdit(item)}

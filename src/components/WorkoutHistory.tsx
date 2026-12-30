@@ -8,7 +8,7 @@ const ICON_BUTTON =
 
 const ShowMore: React.FC<{ hidden: number; onClick: () => void }> = ({ hidden, onClick }) =>
   hidden > 0 ? (
-    <button onClick={onClick} className="w-full py-2.5 text-xs font-semibold text-strength">
+    <button onClick={onClick} className="w-full py-2.5 text-sm font-semibold text-strength">
       顯示更早的紀錄（{hidden}）
     </button>
   ) : null;
@@ -25,15 +25,15 @@ export const CardioHistory: React.FC<{
   if (sorted.length === 0) return null;
   return (
     <section className="rounded-2xl border border-borderSubtle bg-surface p-4">
-      <h3 className="text-sm font-bold text-white">有氧紀錄</h3>
+      <h3 className="text-base font-bold text-white">有氧紀錄</h3>
       <ul className="divide-y divide-borderSubtle">
         {sorted.slice(0, limit).map((c) => (
           <li key={c.id} className="flex items-center py-1.5">
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-slate-100">
+              <p className="text-base font-semibold text-slate-100">
                 {c.activityType} {c.durationMin} 分鐘
               </p>
-              <p className="text-xs text-slate-400">
+              <p className="text-sm text-slate-400">
                 {c.date} {c.time} · {c.activeKcal} kcal
               </p>
             </div>
@@ -70,7 +70,7 @@ const SetRow: React.FC<{
     const reps = Number(draft.reps);
     const valid = weightKg >= 0 && reps > 0;
     return (
-      <li className="flex items-center gap-2 py-2 text-sm text-slate-300">
+      <li className="flex items-center gap-2 py-2 text-base text-slate-300">
         <input
           type="number"
           step="0.5"
@@ -100,18 +100,18 @@ const SetRow: React.FC<{
             });
             setDraft(null);
           }}
-          className="ml-auto h-11 rounded-xl bg-strength px-3 text-xs font-bold text-canvas disabled:opacity-40"
+          className="ml-auto h-11 rounded-xl bg-strength px-3 text-sm font-bold text-canvas disabled:opacity-40"
         >
           儲存
         </button>
-        <button onClick={() => setDraft(null)} className="h-11 px-1 text-xs text-slate-400">
+        <button onClick={() => setDraft(null)} className="h-11 px-1 text-sm text-slate-400">
           取消
         </button>
       </li>
     );
   }
   return (
-    <li className="flex items-center text-sm">
+    <li className="flex items-center text-base">
       <span className="min-w-0 flex-1 truncate text-slate-300">
         {set.exerciseName} 第 {set.setNumber} 組
       </span>
@@ -154,13 +154,13 @@ export const StrengthHistory: React.FC<{
   if (sessions.length === 0) return null;
   return (
     <section className="rounded-2xl border border-borderSubtle bg-surface p-4">
-      <h3 className="text-sm font-bold text-white">重訓紀錄</h3>
+      <h3 className="text-base font-bold text-white">重訓紀錄</h3>
       <div className="divide-y divide-borderSubtle">
         {sessions.slice(0, limit).map(([key, list]) => (
           <details key={key}>
-            <summary className="cursor-pointer py-3 text-sm font-semibold text-slate-100">
+            <summary className="cursor-pointer py-3 text-base font-semibold text-slate-100">
               {list[0].date} {[...new Set(list.map((s) => s.primaryMuscle))].join('、')}
-              <span className="ml-2 text-xs font-normal text-slate-400">{list.length} 組</span>
+              <span className="ml-2 text-sm font-normal text-slate-400">{list.length} 組</span>
             </summary>
             <ul className="pb-2">
               {list.map((s) => (

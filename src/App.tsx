@@ -1,14 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  BarChart3,
-  Cloud,
-  Dumbbell,
-  Home,
-  RefreshCw,
-  Scale,
-  Settings,
-  Utensils,
-} from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeft, SlidersHorizontal } from 'lucide-react';
 import {
   AppSettings,
   BodyMetricEntry,
@@ -27,6 +18,8 @@ import {
   enqueuePendingSync,
   enqueuePendingSyncMany,
   enqueueRecordChange,
+  enqueueRestore,
+  isUploading,
   loadAllExercises,
   loadBodyMetrics,
   loadCardioEntries,
@@ -46,11 +39,14 @@ import {
   saveSettings,
   saveStrengthSets,
   saveWaterEntries,
+  setUploading,
+  settlePendingSync,
 } from './services/localStore';
 import {
   applyRecordChanges,
   appendWaterRows,
   getCachedGoogleToken,
+  preloadGoogleLogin,
   pullAllFromGoogleSheets,
   pullAllFromPublicCsv,
   requestGoogleAccessToken,
@@ -58,7 +54,6 @@ import {
 import {
   addPendingWater,
   bodyKey,
-  isAlreadyInSheet,
   isWaterTap,
   mergePendingIntoPulled,
   mergeBody,
@@ -68,21 +63,23 @@ import {
 } from './services/pendingMerge';
 import { missingFromDevice, parseBackup, settingsFromBackup } from './services/backup';
 import { UpdateBanner } from './components/UpdateBanner';
-import { DashboardPage } from './pages/DashboardPage';
+import { Toast, ToastMessage } from './components/Toast';
+import { applyTheme } from './utils/theme';
+import { SyncStatus, TodayPage } from './pages/TodayPage';
 import { WorkoutPage } from './pages/WorkoutPage';
 import { ScaleAndScanPage } from './pages/ScaleAndScanPage';
 import { DietPage } from './pages/DietPage';
 import { CrossAnalysisPage } from './pages/CrossAnalysisPage';
 import { SettingsModal } from './components/SettingsModal';
 
-type TabKey = 'home' | 'workout' | 'diet' | 'scale' | 'analysis';
+type View = 'day' | 'data' | 'workout';
+type DataTab = 'analysis' | 'body' | 'diet' | 'move';
 
-const NAV_ITEMS: { key: TabKey; label: string; icon: React.FC<{ className?: string }> }[] = [
-  { key: 'home', label: '今日總覽', icon: Home },
-  { key: 'workout', label: '記錄運動', icon: Dumbbell },
-  { key: 'diet', label: '飲食紀錄', icon: Utensils },
-  { key: 'scale', label: '體重數據', icon: Scale },
-  { key: 'analysis', label: '交叉分析', icon: BarChart3 },
+const DATA_TABS: { key: DataTab; label: string }[] = [
+  { key: 'analysis', label: '分析' },
+  { key: 'body', label: '體重' },
+  { key: 'diet', label: '飲食' },
+  { key: 'move', label: '運動' },
 ];
 
 const TAB_OF: Record<PendingSyncItem['type'], string> = {
@@ -94,11 +91,19 @@ const TAB_OF: Record<PendingSyncItem['type'], string> = {
 };
 const RECORD_TYPES: RecordType[] = ['body', 'cardio', 'strength', 'diet'];
 
+const AUTO_SYNC_EVERY_MS = 60_000;
+
+/** fetch() reports a lost connection as a TypeError with an English message. */
+const errorText = (err: unknown) =>
+  err instanceof TypeError || !(err instanceof Error)
+    ? '連不上 Google，請確認網路後再試。'
+    : err.message;
+
 const newWaterTapId = () => `w_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<TabKey>('home');
-  const [workoutSubMode, setWorkoutSubMode] = useState<'strength' | 'cardio'>('strength');
+  const [view, setView] = useState<View>('day');
+  const [dataTab, setDataTab] = useState<DataTab>('analysis');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [bodyMetrics, setBodyMetrics] = useState<BodyMetricEntry[]>(() => loadBodyMetrics());
@@ -112,7 +117,11 @@ export function App() {
   const [pendingSync, setPendingSync] = useState<PendingSyncItem[]>(() => loadPendingSync());
   const [resetCount, setResetCount] = useState(0);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const notify = (text: string, undo?: () => void) => setToast({ id: Date.now(), text, undo });
 
   useEffect(() => {
     saveBodyMetrics(bodyMetrics);
@@ -134,12 +143,11 @@ export function App() {
     saveWaterEntries(waterEntries);
   }, [waterEntries]);
 
-  const handleNavigate = (tab: TabKey, subMode?: 'strength' | 'cardio' | 'scan') => {
-    setActiveTab(tab);
-    if (subMode === 'strength' || subMode === 'cardio') {
-      setWorkoutSubMode(subMode);
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  useEffect(() => applyTheme(settings.theme), [settings.theme]);
+
+  const openView = (next: View) => {
+    setView(next);
+    window.scrollTo({ top: 0 });
   };
 
   const handleSaveSettings = (next: AppSettings) => {
@@ -153,64 +161,126 @@ export function App() {
     return requestGoogleAccessToken(clientId);
   };
 
-  const handleSyncPull = async () => {
-    const currentSettings = loadSettings();
-    const sid = currentSettings.spreadsheetId.trim();
+  // Uploads and refreshes run one at a time: overlapping uploads would write rows twice, and a
+  // refresh during an upload could not tell what the sheet is about to contain.
+  const lastSyncRef = useRef<Promise<unknown>>(Promise.resolve());
+  const runExclusive = (job: () => Promise<void>): Promise<void> => {
+    const run = lastSyncRef.current.catch(() => {}).then(job);
+    lastSyncRef.current = run;
+    return run;
+  };
+
+  /** Replace local records with the sheet's, keeping what is still waiting to be uploaded. */
+  const pullSheet = async (sid: string, token: string | null) => {
+    const pulled: SheetData & { missingTabs?: string[] } = token
+      ? await pullAllFromGoogleSheets(sid, token)
+      : await pullAllFromPublicCsv(sid);
+    // A missing tab says nothing about its records, so leave those alone.
+    const missing = new Set(pulled.missingTabs ?? []);
+    const pending = settlePendingSync(pulled, (x) => !missing.has(TAB_OF[x.type]));
+    setPendingSync(pending);
+    const merged = mergePendingIntoPulled(pulled, pending);
+    setBodyMetrics(merged.bodyMetrics);
+    if (!missing.has('Cardio_Log')) setCardioEntries(merged.cardio);
+    if (!missing.has('Strength_Log')) setStrengthSets(merged.strength);
+    if (!missing.has('Diet_Log')) setDietEntries(merged.diet);
+    if (!missing.has('Water_Log')) setWaterEntries(merged.water);
+    handleSaveSettings({
+      ...loadSettings(),
+      syncMode: 'google_sheets',
+      lastSyncedAt: new Date().toISOString(),
+    });
+    setStale(false);
+    setSyncError(null);
+    return missing;
+  };
+
+  /** Asked for by the user: may open the Google sign-in window. Uploads first, then refreshes. */
+  const handleSyncNow = async () => {
+    const { spreadsheetId, googleClientId } = loadSettings();
+    const sid = spreadsheetId.trim();
     if (!sid) {
-      setSyncNotice({ kind: 'err', text: '請先點「設定」填入 Google 試算表 ID。' });
       setSettingsOpen(true);
       return;
     }
     setIsSyncing(true);
-    setSyncNotice(null);
+    setSyncError(null);
     try {
-      const pendingBefore = loadPendingSync();
-      let pulled: SheetData & { missingTabs?: string[] };
-      if (currentSettings.googleClientId.trim()) {
-        const token = await ensureToken(currentSettings.googleClientId);
-        pulled = await pullAllFromGoogleSheets(sid, token);
-      } else {
-        pulled = await pullAllFromPublicCsv(sid);
-      }
-      // Already in the sheet (typed there directly, or an upload whose reply was lost).
-      // A missing tab says nothing about its records, so leave those alone.
-      const missing = new Set(pulled.missingTabs ?? []);
-      const alreadyThere = loadPendingSync().filter(
-        (x) => !missing.has(TAB_OF[x.type]) && isAlreadyInSheet(x, pulled),
-      );
-      setPendingSync(removePendingSync(alreadyThere.map((x) => x.id)));
-      // Include items uploaded or added while the pull was in flight; later entries win.
-      const pending = [...pendingBefore, ...loadPendingSync()];
-      const merged = mergePendingIntoPulled(pulled, pending);
-      setBodyMetrics(merged.bodyMetrics);
-      if (!missing.has('Cardio_Log')) setCardioEntries(merged.cardio);
-      if (!missing.has('Strength_Log')) setStrengthSets(merged.strength);
-      if (!missing.has('Diet_Log')) setDietEntries(merged.diet);
-      if (!missing.has('Water_Log')) setWaterEntries(merged.water);
-      handleSaveSettings({
-        ...loadSettings(),
-        syncMode: 'google_sheets',
-        lastSyncedAt: new Date().toISOString(),
+      const token = googleClientId.trim() ? await ensureToken(googleClientId) : null;
+      await runExclusive(async () => {
+        if (token) await pushPending(sid, token);
+        const missing = await pullSheet(sid, token);
+        notify(
+          missing.size > 0
+            ? `已更新，但試算表缺少分頁：${[...missing].join('、')}`
+            : '已更新到最新',
+        );
       });
-      const waiting = loadPendingSync().length;
-      setSyncNotice({
-        kind: 'ok',
-        text:
-          `已更新：體重 ${pulled.bodyMetrics.length}、有氧 ${pulled.cardio.length}、重訓 ${pulled.strength.length} 組、飲食 ${pulled.diet.length} 餐、飲水 ${pulled.water.length} 天` +
-          (waiting > 0 ? `。另有 ${waiting} 筆尚未上傳，已保留在本機` : '') +
-          (missing.size > 0 ? `。試算表缺少分頁：${[...missing].join('、')}` : ''),
-      });
-      setTimeout(() => setSyncNotice(null), 4500);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '同步失敗，請檢查試算表設定';
-      setSyncNotice({ kind: 'err', text: msg });
-      throw err;
+      setSyncError(errorText(err));
     } finally {
       setIsSyncing(false);
     }
   };
 
-  const lastPushRef = useRef<Promise<void>>(Promise.resolve());
+  /** From the settings dialog, which shows the result itself. */
+  const handleSyncPull = async () => {
+    const { spreadsheetId, googleClientId } = loadSettings();
+    const sid = spreadsheetId.trim();
+    if (!sid) throw new Error('請先填入 Google 試算表 ID。');
+    setIsSyncing(true);
+    try {
+      const token = googleClientId.trim() ? await ensureToken(googleClientId) : null;
+      await runExclusive(async () => {
+        await pullSheet(sid, token);
+      });
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // Refresh when the app is opened or comes back to the front. Never opens the sign-in window:
+  // browsers block it without a tap. Signed out, only a sheet shared by link can be read.
+  const lastAutoSyncRef = useRef(0);
+  const busyRef = useRef(false);
+  busyRef.current = isSyncing;
+  const autoSync = useCallback(async () => {
+    const sid = loadSettings().spreadsheetId.trim();
+    if (!sid || busyRef.current || !navigator.onLine) return;
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() - lastAutoSyncRef.current < AUTO_SYNC_EVERY_MS) return;
+    lastAutoSyncRef.current = Date.now();
+    setIsSyncing(true);
+    try {
+      const token = getCachedGoogleToken();
+      await runExclusive(async () => {
+        if (token) await pushPending(sid, token);
+        await pullSheet(sid, token);
+      });
+    } catch {
+      setStale(true);
+    } finally {
+      setIsSyncing(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (loadSettings().googleClientId.trim()) preloadGoogleLogin();
+    const onConnection = () => {
+      setOnline(navigator.onLine);
+      autoSync();
+    };
+    autoSync();
+    document.addEventListener('visibilitychange', autoSync);
+    window.addEventListener('online', onConnection);
+    window.addEventListener('offline', onConnection);
+    return () => {
+      document.removeEventListener('visibilitychange', autoSync);
+      window.removeEventListener('online', onConnection);
+      window.removeEventListener('offline', onConnection);
+    };
+  }, [autoSync]);
 
   const handleSyncPushPending = async () => {
     // Read from storage: the settings dialog saves just before calling this.
@@ -218,10 +288,7 @@ export function App() {
     const sid = spreadsheetId.trim();
     if (!sid) throw new Error('請先填入 Google 試算表 ID。');
     const token = await ensureToken(googleClientId);
-    // One upload at a time: automatic and manual uploads overlapping would write rows twice.
-    const push = lastPushRef.current.catch(() => {}).then(() => pushPending(sid, token));
-    lastPushRef.current = push;
-    return push;
+    await runExclusive(() => pushPending(sid, token));
   };
 
   const pushPending = async (sid: string, token: string) => {
@@ -230,69 +297,69 @@ export function App() {
       setPendingSync(removePendingSync(items.map((x) => x.id)));
 
     const sheet = await pullAllFromGoogleSheets(sid, token);
-    const items = loadPendingSync();
-    markUploaded(items.filter((x) => isAlreadyInSheet(x, sheet)));
-    const todo = items.filter((x) => !isAlreadyInSheet(x, sheet));
+    const todo = settlePendingSync(sheet);
+    setPendingSync(todo);
+    setUploading(todo);
+    try {
+      // Show the sheet's water totals, which may include other devices, plus what is still queued.
+      setWaterEntries(
+        mergeWater(
+          sheet.water,
+          todo.filter((x) => x.type === 'water'),
+        ),
+      );
 
-    // Show the sheet's water totals, which may include other devices, plus what is still queued.
-    setWaterEntries(
-      mergeWater(
-        sheet.water,
-        todo.filter((x) => x.type === 'water'),
-      ),
-    );
-
-    // Drop each item from the queue as soon as it is written, so a retry never repeats it.
-    for (const type of RECORD_TYPES) {
-      const changes = todo.filter((x) => x.type === type);
-      if (changes.length === 0) continue;
-      await applyRecordChanges(sid, token, type, changes);
-      markUploaded(changes);
-    }
-    const water = todo.filter((x) => x.type === 'water');
-    if (water.length > 0) {
-      const totals = new Map(sheet.water.map((w) => [w.date, w]));
-      const rows = water.map(({ payload }) => {
-        const item = payload as WaterEntry | WaterTap;
-        const day = totals.get(item.date);
-        const totalMl = addPendingWater(day?.totalMl ?? 0, [item]);
-        totals.set(item.date, { id: item.date, date: item.date, totalMl, notes: day?.notes });
-        return {
-          date: item.date,
-          totalMl,
-          notes: day?.notes,
-          tap: isWaterTap(item) ? item : undefined,
-        };
-      });
-      await appendWaterRows(sid, token, rows);
-      markUploaded(water);
+      // Drop each item from the queue as soon as it is written, so a retry never repeats it.
+      for (const type of RECORD_TYPES) {
+        const changes = todo.filter((x) => x.type === type);
+        if (changes.length === 0) continue;
+        await applyRecordChanges(sid, token, type, changes);
+        markUploaded(changes);
+      }
+      const water = todo.filter((x) => x.type === 'water');
+      if (water.length > 0) {
+        const totals = new Map(sheet.water.map((w) => [w.date, w]));
+        const rows = water.map(({ payload }) => {
+          const item = payload as WaterEntry | WaterTap;
+          const day = totals.get(item.date);
+          const totalMl = addPendingWater(day?.totalMl ?? 0, [item]);
+          totals.set(item.date, { id: item.date, date: item.date, totalMl, notes: day?.notes });
+          return {
+            date: item.date,
+            totalMl,
+            notes: day?.notes,
+            tap: isWaterTap(item) ? item : undefined,
+          };
+        });
+        await appendWaterRows(sid, token, rows);
+        markUploaded(water);
+      }
+    } finally {
+      setUploading([]);
     }
     handleSaveSettings({ ...loadSettings(), lastSyncedAt: new Date().toISOString() });
+    setSyncError(null);
   };
 
-  // Automatically push queued changes 1.5s after editing/tapping when already signed in with Google OAuth.
+  // Upload queued changes 1.5s after the last one, when already signed in with Google.
   useEffect(() => {
     if (pendingSync.length === 0) return;
-    if (isSyncing) return;
+    if (isSyncing || !online) return;
     if (!settings.spreadsheetId.trim()) return;
     if (!getCachedGoogleToken()) return;
 
     const timer = setTimeout(async () => {
       if (loadPendingSync().length === 0) return;
-      const count = loadPendingSync().length;
       try {
         await handleSyncPushPending();
-        setSyncNotice({ kind: 'ok', text: `已自動同步 ${count} 筆紀錄至 Google Sheet` });
-        setTimeout(() => setSyncNotice(null), 3500);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : '自動同步失敗，資料已暫存於本機';
-        setSyncNotice({ kind: 'err', text: msg });
+        setSyncError(errorText(err));
       }
     }, 1500);
 
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingSync, isSyncing, settings.spreadsheetId]);
+  }, [pendingSync, isSyncing, online, settings.spreadsheetId]);
 
   const handleDiscardPending = (id: string) => setPendingSync(removePendingSync([id]));
 
@@ -313,6 +380,39 @@ export function App() {
     });
     setPendingSync(enqueueRecordChange(type, before, after));
   };
+
+  const restoreRecord = <T extends RecordEntry>(
+    type: RecordType,
+    setRecords: React.Dispatch<React.SetStateAction<T[]>>,
+    entry: T,
+  ) => {
+    setRecords((prev) => {
+      const rest = prev.filter((x) => entryKey(type, x) !== entryKey(type, entry));
+      const order = type === 'body' ? 1 : -1;
+      return [...rest, entry].sort((a, b) => order * a.date.localeCompare(b.date));
+    });
+    setPendingSync(enqueueRestore(type, entry));
+  };
+
+  /** The daily page's ways to save and delete a record, each with an undo. */
+  const withUndo = <T extends RecordEntry>(
+    type: RecordType,
+    setRecords: React.Dispatch<React.SetStateAction<T[]>>,
+    onAdd: (entry: T) => void,
+    name: (entry: T) => string,
+  ) => ({
+    save: (entry: T, before?: T) => {
+      if (before) changeRecord(type, setRecords, before, entry);
+      else onAdd(entry);
+      notify(`${before ? '已改成' : '記好了：'}${name(entry)}`, () =>
+        changeRecord(type, setRecords, entry, before ?? null),
+      );
+    },
+    remove: (entry: T) => {
+      changeRecord(type, setRecords, entry, null);
+      notify(`已刪除：${name(entry)}`, () => restoreRecord(type, setRecords, entry));
+    },
+  });
 
   const handleImportBackup = (text: string): string => {
     const backup = parseBackup(text);
@@ -395,17 +495,20 @@ export function App() {
     setWaterEntries((prev) => mergeWater(prev, [pending[pending.length - 1]]));
   };
 
-  const handleAddWater = (date: string, time: string, ml: number) => {
+  /** Returns the entry to undo, or null when there was nothing to take away. */
+  const handleAddWater = (date: string, time: string, ml: number): WaterTap | null => {
     const currentMl = waterEntries.find((w) => w.date === date)?.totalMl ?? 0;
     const deltaMl = Math.max(-currentMl, ml);
-    if (deltaMl === 0) return;
-    applyWaterTap({ id: newWaterTapId(), date, time, deltaMl });
+    if (deltaMl === 0) return null;
+    const tap = { id: newWaterTapId(), date, time, deltaMl };
+    applyWaterTap(tap);
+    return tap;
   };
 
   const handleRemoveWater = (tap: WaterTap) => {
     const queued = loadPendingSync().find((x) => x.type === 'water' && x.payload.id === tap.id);
-    if (!queued) {
-      // Already uploaded: cancel it with an opposite entry.
+    if (!queued || isUploading(queued.id)) {
+      // Already in the sheet, or about to be: cancel it with an opposite entry.
       applyWaterTap({ ...tap, id: newWaterTapId(), deltaMl: -tap.deltaMl, undoOf: tap.id });
       return;
     }
@@ -422,6 +525,14 @@ export function App() {
       ),
     );
   };
+
+  // A drink that was taken away comes back as a new entry: the old id may be cancelled in the sheet.
+  const readdWater = (tap: WaterTap) => {
+    const again = { ...tap, id: newWaterTapId() };
+    applyWaterTap(again);
+    return again;
+  };
+  const waterName = (tap: WaterTap) => `喝水 ${tap.deltaMl.toLocaleString()} ml`;
 
   const handleAddStrengthSets = (newSets: StrengthSetEntry[]) => {
     setStrengthSets((prev) => [...prev, ...newSets]);
@@ -454,209 +565,202 @@ export function App() {
       ? [...bodyMetrics].sort((a, b) => b.date.localeCompare(a.date))[0].weightKg
       : 0;
 
-  const currentTitle = NAV_ITEMS.find((n) => n.key === activeTab)?.label || 'FitSync';
+  const records = {
+    body: bodyMetrics,
+    diet: dietEntries,
+    water: waterEntries,
+    cardio: cardioEntries,
+    strength: strengthSets,
+  };
+  const bodyActions = withUndo('body', setBodyMetrics, handleAddBodyMetric, (b) => `體重 ${b.weightKg} 公斤`);
+  const dietActions = withUndo('diet', setDietEntries, handleAddDiet, (d) => d.foodName);
+  const cardioActions = withUndo(
+    'cardio',
+    setCardioEntries,
+    handleAddCardio,
+    (c) => `${c.activityType} ${c.durationMin} 分鐘`,
+  );
+
+  const canUpload = Boolean(settings.spreadsheetId.trim() && settings.googleClientId.trim());
+  const sync: SyncStatus = {
+    busy: isSyncing,
+    online,
+    needsLogin: pendingSync.length > 0 && canUpload && !getCachedGoogleToken(),
+    needsSetup: pendingSync.length > 0 && !canUpload,
+    pending: pendingSync.length,
+    stale,
+    error: syncError,
+  };
+
+  const workoutPage = (
+    <WorkoutPage
+      key={resetCount}
+      exercises={exercises}
+      templates={templates}
+      strengthSets={strengthSets}
+      initialSubMode="strength"
+      onAddStrengthSets={handleAddStrengthSets}
+      cardioEntries={cardioEntries}
+      onAddCardio={handleAddCardio}
+      onChangeCardio={(before, after) => changeRecord('cardio', setCardioEntries, before, after)}
+      onChangeStrength={(before, after) => changeRecord('strength', setStrengthSets, before, after)}
+      onAddCustomExercise={handleAddCustomExercise}
+    />
+  );
 
   return (
-    <div className="min-h-screen bg-canvas text-slate-100 md:flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden md:sticky md:top-0 md:flex md:h-screen md:w-64 md:shrink-0 md:flex-col md:border-r md:border-borderSubtle md:bg-surface md:p-5">
-        <div className="flex items-center gap-2.5 pb-6">
-          <img src="./icon-192.png" alt="FitSync" className="h-9 w-9 rounded-xl" />
-          <div>
-            <h1 className="text-base font-extrabold tracking-tight text-white">FitSync</h1>
-            <p className="text-[11px] text-slate-400">減重 × 飲食 × 肌力追蹤</p>
-          </div>
-        </div>
+    <>
+      <div className="status-bar" />
 
-        <nav className="flex-1 space-y-1.5">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.key;
-            return (
-              <button
-                key={item.key}
-                onClick={() => handleNavigate(item.key)}
-                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
-                  active
-                    ? 'bg-strength/15 text-strength'
-                    : 'text-slate-400 hover:bg-elevated hover:text-white'
-                }`}
-              >
-                <Icon className="h-5 w-5" />
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        <button
-          onClick={() => setSettingsOpen(true)}
-          className="mt-4 flex w-full items-center justify-between rounded-xl border border-borderSubtle bg-canvas/60 px-3.5 py-2.5 text-xs font-medium text-slate-300 hover:border-strength/50"
+      {/* The daily page fills the screen and only its timeline scrolls; the others scroll as a page. */}
+      <div
+        className={
+          view === 'day'
+            ? 'safe-pt fixed inset-0 mx-auto flex max-w-[560px] flex-col'
+            : 'min-h-screen'
+        }
+      >
+        <header
+          className={
+            view === 'day'
+              ? 'shrink-0 px-4 pt-1'
+              : 'safe-pt sticky top-0 z-30 border-b border-borderSubtle bg-canvas'
+          }
         >
-          <span className="flex items-center gap-2">
-            <Cloud className="h-4 w-4 text-fat" />
-            {pendingSync.length > 0 ? `待同步 (${pendingSync.length})` : '雲端與目標設定'}
-          </span>
-          <Settings className="h-4 w-4 text-slate-400" />
-        </button>
-      </aside>
-
-      {/* Main Content Area */}
-      <div className="flex-1 pb-24 md:pb-8">
-        {/* Sticky Mobile Header */}
-        <header className="safe-pt sticky top-0 z-30 flex items-center justify-between border-b border-borderSubtle bg-canvas/90 px-4 py-3 backdrop-blur-md md:px-8">
-          <div className="flex items-center gap-2.5">
-            <img src="./icon-192.png" alt="FitSync" className="h-7 w-7 rounded-lg md:hidden" />
-            <h1 className="text-base font-extrabold text-white md:text-lg">{currentTitle}</h1>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                handleSyncPull().catch(() => {});
-              }}
-              disabled={isSyncing}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-fat/40 bg-fat/15 px-3 py-1.5 text-xs font-bold text-fat transition hover:bg-fat/25 active:scale-95 disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              {isSyncing ? '更新中' : '更新資料'}
-            </button>
-
-            <button
-              onClick={() => setSettingsOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-borderSubtle bg-surface px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-strength/50"
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  settings.spreadsheetId ? 'bg-fat' : 'bg-amber-400'
-                }`}
-              />
-              {pendingSync.length > 0 ? `待同步 ${pendingSync.length}` : '設定'}
-              <Settings className="h-3.5 w-3.5 text-slate-400" />
-            </button>
-          </div>
-        </header>
-
-        <main className="mx-auto max-w-4xl px-4 pt-4 md:px-8 md:pt-6">
-          {syncNotice && (
-            <div
-              className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
-                syncNotice.kind === 'ok'
-                  ? 'border-fat/30 bg-fat/15 text-fat'
-                  : 'border-alert/30 bg-alert/15 text-alert'
-              }`}
-            >
-              {syncNotice.text}
+          {view === 'workout' ? (
+            <div className="mx-auto flex max-w-4xl items-center gap-1 px-2 pb-1">
+              <button
+                onClick={() => openView('day')}
+                className="flex min-h-[48px] items-center gap-1 rounded-[14px] pl-1 pr-3 text-[17px] font-bold"
+              >
+                <ChevronLeft className="h-6 w-6" />
+                每日紀錄
+              </button>
+              <h1 className="ml-auto pr-3 text-lg font-extrabold">運動</h1>
+            </div>
+          ) : (
+            <div className={view === 'data' ? 'mx-auto max-w-4xl px-4 pb-2.5 pt-1' : ''}>
+              <div className="flex items-center gap-1.5">
+                <Segments
+                  label="頁面"
+                  options={[
+                    { key: 'day', label: '每日紀錄' },
+                    { key: 'data', label: '進階數據' },
+                  ]}
+                  value={view}
+                  onChange={openView}
+                />
+                <button
+                  onClick={() => setSettingsOpen(true)}
+                  aria-label="設定"
+                  className="grid h-12 w-11 shrink-0 place-items-center rounded-[14px]"
+                >
+                  <SlidersHorizontal className="h-[22px] w-[22px]" />
+                </button>
+              </div>
+              {view === 'data' && (
+                <div className="mt-2">
+                  <Segments
+                    label="進階數據的分類"
+                    options={DATA_TABS}
+                    value={dataTab}
+                    onChange={(tab) => {
+                      setDataTab(tab);
+                      window.scrollTo({ top: 0 });
+                    }}
+                  />
+                </div>
+              )}
             </div>
           )}
+        </header>
 
-          {activeTab === 'home' && (
-            <DashboardPage
-              bodyMetrics={bodyMetrics}
-              cardioEntries={cardioEntries}
-              strengthSets={strengthSets}
-              dietEntries={dietEntries}
-              waterEntries={waterEntries}
-              dailyCalorieGoal={settings.dailyCalorieGoal}
-              dailyProteinGoalG={settings.dailyProteinGoalG}
-              targetWeightKg={settings.targetWeightKg}
-              lastSyncedAt={settings.lastSyncedAt}
-              isSyncing={isSyncing}
-              onRefresh={() => {
-                handleSyncPull().catch(() => {});
-              }}
-              onNavigate={handleNavigate}
-            />
-          )}
+        {view === 'day' && (
+          <TodayPage
+            key={resetCount}
+            records={records}
+            settings={settings}
+            sync={sync}
+            onSync={handleSyncNow}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenData={() => openView('data')}
+            onOpenWorkout={() => openView('workout')}
+            onAddWater={(date, time, ml) => {
+              const tap = handleAddWater(date, time, ml);
+              if (tap) notify(`記好了：${waterName(tap)}`, () => handleRemoveWater(tap));
+            }}
+            onEditWater={(old, time, ml) => {
+              handleRemoveWater(old);
+              const tap = readdWater({ ...old, time, deltaMl: ml });
+              notify(`已改成${waterName(tap)}`, () => {
+                handleRemoveWater(tap);
+                readdWater(old);
+              });
+            }}
+            onDeleteWater={(tap) => {
+              handleRemoveWater(tap);
+              notify(`已刪除：${waterName(tap)}`, () => readdWater(tap));
+            }}
+            onSaveBody={bodyActions.save}
+            onDeleteBody={bodyActions.remove}
+            onSaveDiet={dietActions.save}
+            onDeleteDiet={dietActions.remove}
+            onSaveCardio={cardioActions.save}
+            onDeleteCardio={cardioActions.remove}
+          />
+        )}
 
-          {activeTab === 'workout' && (
-            <WorkoutPage
-              key={resetCount}
-              exercises={exercises}
-              templates={templates}
-              strengthSets={strengthSets}
-              initialSubMode={workoutSubMode}
-              onAddStrengthSets={handleAddStrengthSets}
-              cardioEntries={cardioEntries}
-              onAddCardio={handleAddCardio}
-              onChangeCardio={(before, after) =>
-                changeRecord('cardio', setCardioEntries, before, after)
-              }
-              onChangeStrength={(before, after) =>
-                changeRecord('strength', setStrengthSets, before, after)
-              }
-              onAddCustomExercise={handleAddCustomExercise}
-              onJumpToScan={() => handleNavigate('scale', 'scan')}
-            />
-          )}
+        {view !== 'day' && (
+          <main className="mx-auto max-w-4xl px-4 pb-10 pt-4">
+            {(view === 'workout' || dataTab === 'move') && workoutPage}
 
-          {activeTab === 'diet' && (
-            <DietPage
-              dietEntries={dietEntries}
-              waterEntries={waterEntries}
-              dailyCalorieGoal={settings.dailyCalorieGoal}
-              dailyProteinGoalG={settings.dailyProteinGoalG}
-              latestWeightKg={latestWeightKg}
-              onAddDiet={handleAddDiet}
-              onChangeDiet={(before, after) => changeRecord('diet', setDietEntries, before, after)}
-              onAddWater={handleAddWater}
-              onRemoveWater={handleRemoveWater}
-              onRefresh={() => {
-                handleSyncPull().catch(() => {});
-              }}
-              isSyncing={isSyncing}
-            />
-          )}
+            {view === 'data' && dataTab === 'diet' && (
+              <DietPage
+                dietEntries={dietEntries}
+                waterEntries={waterEntries}
+                dailyCalorieGoal={settings.dailyCalorieGoal}
+                dailyProteinGoalG={settings.dailyProteinGoalG}
+                latestWeightKg={latestWeightKg}
+                onAddDiet={handleAddDiet}
+                onChangeDiet={(before, after) => changeRecord('diet', setDietEntries, before, after)}
+                onAddWater={handleAddWater}
+                onRemoveWater={handleRemoveWater}
+                onRefresh={handleSyncNow}
+                isSyncing={isSyncing}
+              />
+            )}
 
-          {activeTab === 'scale' && (
-            <ScaleAndScanPage
-              bodyMetrics={bodyMetrics}
-              heightCm={settings.heightCm}
-              onAddBodyMetric={handleAddBodyMetric}
-              onChangeBodyMetric={(before, after) =>
-                changeRecord('body', setBodyMetrics, before, after)
-              }
-              onImportBodyMetrics={handleImportBodyMetrics}
-              onOpenSettings={() => setSettingsOpen(true)}
-            />
-          )}
+            {view === 'data' && dataTab === 'body' && (
+              <ScaleAndScanPage
+                bodyMetrics={bodyMetrics}
+                heightCm={settings.heightCm}
+                onAddBodyMetric={handleAddBodyMetric}
+                onChangeBodyMetric={(before, after) =>
+                  changeRecord('body', setBodyMetrics, before, after)
+                }
+                onImportBodyMetrics={handleImportBodyMetrics}
+                onOpenSettings={() => setSettingsOpen(true)}
+              />
+            )}
 
-          {activeTab === 'analysis' && (
-            <CrossAnalysisPage
-              bodyMetrics={bodyMetrics}
-              cardioEntries={cardioEntries}
-              strengthSets={strengthSets}
-              dietEntries={dietEntries}
-              targetWeightKg={settings.targetWeightKg}
-              targetBodyFatPct={settings.targetBodyFatPct}
-              heightCm={settings.heightCm}
-              weeklySetGoalMin={settings.weeklySetGoalMin}
-              weeklySetGoalMax={settings.weeklySetGoalMax}
-            />
-          )}
-        </main>
+            {view === 'data' && dataTab === 'analysis' && (
+              <CrossAnalysisPage
+                bodyMetrics={bodyMetrics}
+                cardioEntries={cardioEntries}
+                strengthSets={strengthSets}
+                dietEntries={dietEntries}
+                targetWeightKg={settings.targetWeightKg}
+                targetBodyFatPct={settings.targetBodyFatPct}
+                heightCm={settings.heightCm}
+                weeklySetGoalMin={settings.weeklySetGoalMin}
+                weeklySetGoalMax={settings.weeklySetGoalMax}
+              />
+            )}
+          </main>
+        )}
       </div>
 
-      {/* Mobile Bottom 5-Tab Navigation */}
-      <nav className="safe-pb fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-borderSubtle bg-surface/95 px-1 pt-2 backdrop-blur-md md:hidden">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.key;
-          return (
-            <button
-              key={item.key}
-              onClick={() => handleNavigate(item.key)}
-              className={`flex flex-col items-center gap-1 rounded-xl py-1.5 transition ${
-                active ? 'text-strength' : 'text-slate-400'
-              }`}
-            >
-              <Icon className="h-5 w-5" />
-              <span className="text-[10px] font-semibold">{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
+      <Toast message={toast} onClose={() => setToast(null)} aboveDock={view === 'day'} />
       <UpdateBanner />
 
       <SettingsModal
@@ -671,8 +775,35 @@ export function App() {
         onSyncPushPending={handleSyncPushPending}
         onResetDemo={handleResetDemo}
       />
-    </div>
+    </>
   );
 }
+
+const Segments = <T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: { key: T; label: string }[];
+  value: string;
+  onChange: (key: T) => void;
+  label: string;
+}) => (
+  <div role="group" aria-label={label} className="flex flex-1 gap-1 rounded-2xl bg-elevated p-1">
+    {options.map((o) => (
+      <button
+        key={o.key}
+        aria-pressed={o.key === value}
+        onClick={() => onChange(o.key)}
+        className={`min-h-[46px] flex-1 whitespace-nowrap rounded-xl text-lg font-bold ${
+          o.key === value ? 'seg-on' : ''
+        }`}
+      >
+        {o.label}
+      </button>
+    ))}
+  </div>
+);
 
 export default App;

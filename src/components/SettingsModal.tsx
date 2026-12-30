@@ -24,6 +24,43 @@ import { localDateString } from '../utils/localDate';
 
 const MAX_PENDING_SHOWN = 20;
 
+const THEMES: { value: AppSettings['theme']; label: string }[] = [
+  { value: 'auto', label: '跟著手機' },
+  { value: 'light', label: '淺色' },
+  { value: 'dark', label: '深色' },
+];
+const CUPS = [500, 750, 1000, 1200].map((ml) => ({ value: ml, label: ml.toLocaleString() }));
+
+const Choice = <T extends string | number>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) => (
+  <div role="group" aria-label={label}>
+    <p className="mb-1.5 text-[15px] font-bold">{label}</p>
+    <div className="flex gap-2">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          aria-pressed={o.value === value}
+          onClick={() => onChange(o.value)}
+          className={`min-h-[48px] flex-1 rounded-2xl text-base font-bold ${
+            o.value === value ? 'bg-ink text-canvas' : 'bg-elevated'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  </div>
+);
+
 function describePending(item: PendingSyncItem): string {
   const action = item.op === 'delete' ? '刪除：' : item.op === 'update' ? '修改：' : '';
   return action + describeRecord(item);
@@ -101,6 +138,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const saveNow = (change: Pick<AppSettings, 'theme'> | Pick<AppSettings, 'waterCupMl'>) => {
+    setDraft((prev) => ({ ...prev, ...change }));
+    onSaveSettings({ ...settings, ...change });
+  };
 
   const handleDiscard = (item: PendingSyncItem) => {
     const ok = window.confirm(
@@ -187,8 +229,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex shrink-0 items-center justify-between p-5 pb-4">
           <div>
             <h2 className="text-lg font-bold text-white">同步與目標設定</h2>
-            <p className="text-xs text-slate-400">設定僅保存於此裝置瀏覽器，不經過任何第三方伺服器</p>
-            <p className="text-xs text-slate-400">版本 {__APP_VERSION__}</p>
+            <p className="text-sm text-slate-400">設定僅保存於此裝置瀏覽器，不經過任何第三方伺服器</p>
+            <p className="text-sm text-slate-400">版本 {__APP_VERSION__}</p>
           </div>
           <button
             onClick={onClose}
@@ -201,24 +243,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         <div className="sheet-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5">
         <div className="space-y-4">
+          {/* Saved as soon as they are tapped */}
+          <Choice
+            label="外觀"
+            options={THEMES}
+            value={settings.theme}
+            onChange={(theme) => saveNow({ theme })}
+          />
+          <Choice
+            label="喝水按鈕，點一下記幾 ml"
+            options={CUPS}
+            value={settings.waterCupMl}
+            onChange={(waterCupMl) => saveNow({ waterCupMl })}
+          />
+
           {/* Google Sheets */}
           <div className="rounded-2xl border border-borderSubtle bg-canvas/50 p-4 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-bold text-fat">
+            <div className="flex items-center gap-2 text-base font-bold text-fat">
               <Cloud className="h-4 w-4" />
               Google Sheets 雲端資料庫
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">試算表 ID (Spreadsheet ID)</label>
+              <label className="mb-1 block text-sm text-slate-400">試算表 ID (Spreadsheet ID)</label>
               <input
                 type="text"
                 placeholder="貼上 Google 試算表網址 /d/ 後面的 ID"
                 value={draft.spreadsheetId}
                 onChange={(e) => setDraft({ ...draft, spreadsheetId: e.target.value })}
-                className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-xs text-white focus:border-strength focus:outline-none"
+                className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm text-white focus:border-strength focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">
+              <label className="mb-1 block text-sm text-slate-400">
                 Google OAuth Client ID（跨裝置讀寫同步用）
               </label>
               <input
@@ -226,9 +282,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 placeholder="xxxxx.apps.googleusercontent.com"
                 value={draft.googleClientId}
                 onChange={(e) => setDraft({ ...draft, googleClientId: e.target.value })}
-                className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-xs text-white focus:border-strength focus:outline-none"
+                className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm text-white focus:border-strength focus:outline-none"
               />
-              <p className="mt-1 text-[11px] text-slate-500">
+              <p className="mt-1 text-[13px] text-slate-500">
                 提示：若僅需單向「拉取」資料，也可免填 Client ID，直接將試算表設為「知道連結的任何人皆可檢視」即可一鍵更新。
               </p>
             </div>
@@ -236,7 +292,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 onClick={handlePull}
                 disabled={syncing}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-fat/20 px-3 py-2 text-xs font-semibold text-fat hover:bg-fat/30 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-fat/20 px-3 py-2 text-sm font-semibold text-fat hover:bg-fat/30 disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
                 拉取最新試算表
@@ -244,7 +300,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 onClick={handlePush}
                 disabled={syncing || pendingCount === 0}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-strength/20 px-3 py-2 text-xs font-semibold text-strength hover:bg-strength/30 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-strength/20 px-3 py-2 text-sm font-semibold text-strength hover:bg-strength/30 disabled:opacity-40"
               >
                 上傳待同步 ({pendingCount})
               </button>
@@ -252,7 +308,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {syncMessage && (
               <div
                 role="status"
-                className={`rounded-xl px-3 py-2 text-xs font-medium ${
+                className={`rounded-xl px-3 py-2 text-sm font-medium ${
                   syncMessage.ok ? 'bg-fat/15 text-fat' : 'bg-alert/15 text-alert'
                 }`}
               >
@@ -261,35 +317,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
             {pendingCount > 0 && (
               <div className="space-y-2 rounded-xl border border-borderSubtle p-3">
-                <p className="text-xs font-semibold text-slate-200">待同步的紀錄</p>
+                <p className="text-sm font-semibold text-slate-200">待同步的紀錄</p>
                 {!canUpload && (
-                  <p className="text-[11px] text-amber-300">
+                  <p className="text-[13px] text-amber-300">
                     還沒填 Client ID，所以無法上傳。填好後再按上傳；若試算表已有相同紀錄，按「拉取最新試算表」就會自動消除。
                   </p>
                 )}
                 {pendingItems.slice(0, MAX_PENDING_SHOWN).map((item) => (
                   <div key={item.id} className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate text-xs text-slate-300">
+                    <span className="min-w-0 truncate text-sm text-slate-300">
                       {describePending(item)}
                     </span>
                     <button
                       onClick={() => handleDiscard(item)}
                       disabled={syncing}
-                      className="shrink-0 rounded-lg bg-elevated px-2.5 py-1.5 text-[11px] text-slate-300 hover:text-alert disabled:opacity-40"
+                      className="shrink-0 rounded-lg bg-elevated px-2.5 py-1.5 text-[13px] text-slate-300 hover:text-alert disabled:opacity-40"
                     >
                       不上傳
                     </button>
                   </div>
                 ))}
                 {pendingCount > MAX_PENDING_SHOWN && (
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[13px] text-slate-500">
                     另有 {pendingCount - MAX_PENDING_SHOWN} 筆
                   </p>
                 )}
               </div>
             )}
             {settings.lastSyncedAt && (
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[13px] text-slate-500">
                 上次同步：{new Date(settings.lastSyncedAt).toLocaleString('zh-TW')}
               </p>
             )}
@@ -298,27 +354,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Goals */}
           <div className="grid grid-cols-3 gap-3 rounded-2xl border border-borderSubtle bg-canvas/50 p-4">
             <div>
-              <label className="mb-1 block text-xs text-slate-400">目標體重 (kg)</label>
+              <label className="mb-1 block text-sm text-slate-400">目標體重 (kg)</label>
               <input
                 type="number"
                 step="0.5"
                 value={draft.targetWeightKg}
                 onChange={(e) => setDraft({ ...draft, targetWeightKg: Number(e.target.value) || 0 })}
-                className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-semibold text-white focus:border-strength focus:outline-none"
+                className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-base font-semibold text-white focus:border-strength focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">目標體脂 (%)</label>
+              <label className="mb-1 block text-sm text-slate-400">目標體脂 (%)</label>
               <input
                 type="number"
                 step="0.5"
                 value={draft.targetBodyFatPct}
                 onChange={(e) => setDraft({ ...draft, targetBodyFatPct: Number(e.target.value) || 0 })}
-                className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-semibold text-white focus:border-strength focus:outline-none"
+                className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-base font-semibold text-white focus:border-strength focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">身高 cm (選填)</label>
+              <label className="mb-1 block text-sm text-slate-400">身高 cm (選填)</label>
               <input
                 type="number"
                 step="0.5"
@@ -330,15 +386,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     heightCm: e.target.value ? Number(e.target.value) : undefined,
                   })
                 }
-                className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-semibold text-white focus:border-strength focus:outline-none"
+                className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-base font-semibold text-white focus:border-strength focus:outline-none"
               />
             </div>
-            <p className="col-span-3 text-[11px] text-slate-500">
+            <p className="col-span-3 text-[13px] text-slate-500">
               身高用於計算 FFMI / FMI；若留空，系統會自動從體重與 BMI 反推。
             </p>
             <div className="col-span-3 grid grid-cols-2 gap-3 border-t border-borderSubtle/60 pt-3">
               <div>
-                <label className="mb-1 block text-xs text-slate-400">每日熱量目標 (kcal)</label>
+                <label className="mb-1 block text-sm text-slate-400">每日熱量目標 (kcal)</label>
                 <input
                   type="number"
                   step="50"
@@ -346,11 +402,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onChange={(e) =>
                     setDraft({ ...draft, dailyCalorieGoal: Number(e.target.value) || 0 })
                   }
-                  className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-semibold text-fat focus:border-strength focus:outline-none"
+                  className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-base font-semibold text-fat focus:border-strength focus:outline-none"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-400">每日蛋白質目標 (g)</label>
+                <label className="mb-1 block text-sm text-slate-400">每日蛋白質目標 (g)</label>
                 <input
                   type="number"
                   step="5"
@@ -358,14 +414,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onChange={(e) =>
                     setDraft({ ...draft, dailyProteinGoalG: Number(e.target.value) || 0 })
                   }
-                  className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-semibold text-strength focus:border-strength focus:outline-none"
+                  className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-base font-semibold text-strength focus:border-strength focus:outline-none"
                 />
               </div>
             </div>
           </div>
 
           {message && (
-            <div className="rounded-xl bg-strength/15 px-3 py-2 text-xs font-medium text-strength">
+            <div className="rounded-xl bg-strength/15 px-3 py-2 text-sm font-medium text-strength">
               {message}
             </div>
           )}
@@ -374,12 +430,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex flex-wrap gap-2">
               <button
                 onClick={handleExport}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-xs font-medium text-slate-200 hover:bg-borderSubtle"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-medium text-slate-200 hover:bg-borderSubtle"
               >
                 <Download className="h-3.5 w-3.5" />
                 匯出備份
               </button>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-xs font-medium text-slate-200 focus-within:ring-2 focus-within:ring-strength hover:bg-borderSubtle">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm font-medium text-slate-200 focus-within:ring-2 focus-within:ring-strength hover:bg-borderSubtle">
                 <Upload className="h-3.5 w-3.5" />
                 匯入備份
                 <input
@@ -395,7 +451,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </label>
               <button
                 onClick={handleReset}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-alert/30 bg-alert/10 px-3 py-2 text-xs font-medium text-alert hover:bg-alert/20"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-alert/30 bg-alert/10 px-3 py-2 text-sm font-medium text-alert hover:bg-alert/20"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 清空本機紀錄
@@ -403,7 +459,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <button
               onClick={handleSave}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-strength px-4 py-2 text-xs font-bold text-canvas hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-strength px-4 py-2 text-sm font-bold text-canvas hover:opacity-90"
             >
               <Save className="h-3.5 w-3.5" />
               儲存設定

@@ -70,7 +70,7 @@ interface CrossAnalysisPageProps {
 
 const MaturityBar: React.FC<{ pct: number; label: string; hint: string }> = ({ pct, label, hint }) => (
   <div className="rounded-xl border border-dashed border-borderSubtle bg-canvas/50 p-3.5 space-y-2">
-    <div className="flex items-center justify-between text-xs">
+    <div className="flex items-center justify-between text-sm">
       <span className="font-semibold text-slate-200">{label}</span>
       <span className="font-bold text-strength">{pct}%</span>
     </div>
@@ -80,7 +80,7 @@ const MaturityBar: React.FC<{ pct: number; label: string; hint: string }> = ({ p
         style={{ width: `${Math.max(4, pct)}%` }}
       />
     </div>
-    <p className="text-[11px] text-slate-400">{hint}</p>
+    <p className="text-[13px] text-slate-400">{hint}</p>
   </div>
 );
 
@@ -230,7 +230,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
           <button
             key={item.key}
             onClick={() => setSubTab(item.key)}
-            className={`rounded-xl py-2 text-xs font-bold transition sm:text-sm ${
+            className={`rounded-xl py-2 text-sm font-bold transition sm:text-base ${
               subTab === item.key
                 ? 'bg-strength text-canvas shadow'
                 : 'text-slate-400 hover:text-white'
@@ -246,11 +246,11 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
         <div className="space-y-4">
           {/* Plain-Language Insights Banner */}
           <div className="rounded-2xl border border-strength/30 bg-gradient-to-br from-surface to-elevated p-4 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-strength">
+            <div className="flex items-center gap-1.5 text-sm font-bold text-strength">
               <Sparkles className="h-4 w-4" />
               重點白話洞察
             </div>
-            <ul className="space-y-1.5 text-xs leading-relaxed text-slate-200">
+            <ul className="space-y-1.5 text-sm leading-relaxed text-slate-200">
               {plainSummary.map((line, i) => (
                 <li key={i} className="flex items-start gap-2">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-fat" />
@@ -264,8 +264,8 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
           <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-white">進階體態重組指標</h2>
-                <p className="text-[11px] text-slate-400">
+                <h2 className="text-base font-bold text-white">進階體態重組指標</h2>
+                <p className="text-[13px] text-slate-400">
                   由 OKOK 19 欄位自動推導
                   {summary.heightM > 0 && (
                     <> · 身高基準 {Math.round(summary.heightM * 100)} cm（{summary.heightSource === 'manual' ? '手動' : 'BMI 反推'}）</>
@@ -273,7 +273,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                 </p>
               </div>
               {summary.isLatestHydrationOutlier && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[13px] font-bold text-amber-300">
                   <AlertTriangle className="h-3 w-3" />
                   水合率偏離穩態，BIA 誤差可能偏高
                 </span>
@@ -282,40 +282,40 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               <div className="rounded-xl bg-elevated/70 p-3">
-                <p className="flex items-center gap-1 text-[11px] text-slate-400">
+                <p className="flex items-center gap-1 text-[13px] text-slate-400">
                   <Scale className="h-3 w-3 text-strength" />
                   肌脂比 (MFR)
                 </p>
                 <p className="mt-1 text-xl font-extrabold text-strength">
                   {summary.hasData && summary.latestMfr > 0 ? summary.latestMfr.toFixed(2) : '--'}
                 </p>
-                <p className="text-[10px] text-slate-500">骨骼肌 ÷ 脂肪重</p>
+                <p className="text-[13px] text-slate-500">骨骼肌 ÷ 脂肪重</p>
               </div>
 
               <div className="rounded-xl bg-elevated/70 p-3">
-                <p className="flex items-center gap-1 text-[11px] text-slate-400">
+                <p className="flex items-center gap-1 text-[13px] text-slate-400">
                   <Gauge className="h-3 w-3 text-fat" />
                   FFMI 去脂指數
                 </p>
                 <p className="mt-1 text-xl font-extrabold text-white">
                   {summary.hasData && summary.latestFfmi > 0 ? summary.latestFfmi.toFixed(1) : '--'}
                 </p>
-                <p className="text-[10px] text-slate-500">目標守住不下降</p>
+                <p className="text-[13px] text-slate-500">目標守住不下降</p>
               </div>
 
               <div className="rounded-xl bg-elevated/70 p-3">
-                <p className="flex items-center gap-1 text-[11px] text-slate-400">
+                <p className="flex items-center gap-1 text-[13px] text-slate-400">
                   <Flame className="h-3 w-3 text-cardio" />
                   FMI 脂肪指數
                 </p>
                 <p className="mt-1 text-xl font-extrabold text-cardio">
                   {summary.hasData && summary.latestFmi > 0 ? summary.latestFmi.toFixed(1) : '--'}
                 </p>
-                <p className="text-[10px] text-slate-500">純脂肪重 ÷ 身高²</p>
+                <p className="text-[13px] text-slate-500">純脂肪重 ÷ 身高²</p>
               </div>
 
               <div className="rounded-xl bg-elevated/70 p-3">
-                <p className="flex items-center gap-1 text-[11px] text-slate-400">
+                <p className="flex items-center gap-1 text-[13px] text-slate-400">
                   <HeartPulse className="h-3 w-3 text-cyan-400" />
                   去脂水合率
                 </p>
@@ -332,31 +332,31 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                     ? `${summary.latestHydrationPct.toFixed(1)}%`
                     : '--'}
                 </p>
-                <p className="text-[10px] text-slate-500">穩態 72–74%</p>
+                <p className="text-[13px] text-slate-500">穩態 72–74%</p>
               </div>
 
               <div className="rounded-xl bg-elevated/70 p-3">
-                <p className="flex items-center gap-1 text-[11px] text-slate-400">
+                <p className="flex items-center gap-1 text-[13px] text-slate-400">
                   <TrendingDown className="h-3 w-3 text-fat" />
                   每週減重速率
                 </p>
                 <p className="mt-1 text-xl font-extrabold text-white">
                   {summary.hasMultiDayTrend ? `${summary.weeklyWeightRatePct}%` : '--'}
                 </p>
-                <p className="text-[10px] text-slate-500">
+                <p className="text-[13px] text-slate-500">
                   {summary.hasMultiDayTrend ? `${summary.weeklyWeightRateKg} kg/週` : '需 ≥ 7 天數據'}
                 </p>
               </div>
 
               <div className="rounded-xl bg-elevated/70 p-3">
-                <p className="flex items-center gap-1 text-[11px] text-slate-400">
+                <p className="flex items-center gap-1 text-[13px] text-slate-400">
                   <Target className="h-3 w-3 text-fat" />
                   減重純脂肪比例
                 </p>
                 <p className="mt-1 text-xl font-extrabold text-fat">
                   {summary.fatLossQualityPct !== null ? `${summary.fatLossQualityPct}%` : '--'}
                 </p>
-                <p className="text-[10px] text-slate-500">
+                <p className="text-[13px] text-slate-500">
                   {summary.fatLossQualityPct !== null ? '理想 > 75%' : '需 ≥ 7 天且 -0.3kg'}
                 </p>
               </div>
@@ -370,8 +370,8 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                 <Calendar className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-white">目標體重反推與達標預測</h3>
-                <p className="mt-0.5 text-xs text-slate-400">
+                <h3 className="text-base font-bold text-white">目標體重反推與達標預測</h3>
+                <p className="mt-0.5 text-sm text-slate-400">
                   維持目前去脂體重達目標體脂 {targetBodyFatPct}%：預估{' '}
                   <span className="font-bold text-fat">
                     {summary.projectedWeightAtTargetBf !== null ? `${summary.projectedWeightAtTargetBf} kg` : '--'}
@@ -380,11 +380,11 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
               </div>
             </div>
             <div className="rounded-xl bg-canvas/70 px-4 py-2 text-right">
-              <p className="text-[10px] text-slate-400">達標 {targetWeightKg} kg</p>
+              <p className="text-[13px] text-slate-400">達標 {targetWeightKg} kg</p>
               <p className="text-base font-extrabold text-fat">
                 {summary.etaDays !== null ? `約 ${summary.etaDays} 天` : '累積中'}
               </p>
-              <p className="text-[10px] text-slate-500">{summary.etaDate || '需 ≥ 7 天下降趨勢'}</p>
+              <p className="text-[13px] text-slate-500">{summary.etaDate || '需 ≥ 7 天下降趨勢'}</p>
             </div>
           </div>
 
@@ -392,13 +392,13 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
           <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-white">體組成 × 運動消耗雙軸圖</h2>
-                <p className="text-[11px] text-slate-400">含 7 日滑動均線 (虛線)</p>
+                <h2 className="text-base font-bold text-white">體組成 × 運動消耗雙軸圖</h2>
+                <p className="text-[13px] text-slate-400">含 7 日滑動均線 (虛線)</p>
               </div>
               <div className="flex gap-1 rounded-xl bg-canvas p-1">
                 <button
                   onClick={() => setRightMetric('cardioKcal')}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                  className={`rounded-lg px-2.5 py-1 text-sm font-semibold ${
                     rightMetric === 'cardioKcal' ? 'bg-cardio text-canvas' : 'text-slate-400'
                   }`}
                 >
@@ -406,7 +406,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                 </button>
                 <button
                   onClick={() => setRightMetric('strengthVol')}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                  className={`rounded-lg px-2.5 py-1 text-sm font-semibold ${
                     rightMetric === 'strengthVol' ? 'bg-strength text-canvas' : 'text-slate-400'
                   }`}
                 >
@@ -417,25 +417,25 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
 
             <div className="h-60 w-full">
               {mergedSeries.length === 0 ? (
-                <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-borderSubtle text-xs text-slate-500">
+                <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-borderSubtle text-sm text-slate-500">
                   尚無體組成數據
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={mergedSeries} margin={{ top: 10, right: 0, left: -16, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
-                    <XAxis dataKey="date" stroke="#64748B" fontSize={11} />
-                    <YAxis yAxisId="left" domain={['auto', 'auto']} stroke="#10B981" fontSize={11} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
+                    <XAxis dataKey="date" stroke="rgb(var(--mute))" fontSize={13} />
+                    <YAxis yAxisId="left" domain={['auto', 'auto']} stroke="rgb(var(--fat))" fontSize={13} />
                     <YAxis
                       yAxisId="right"
                       orientation="right"
-                      stroke={rightMetric === 'cardioKcal' ? '#F97316' : '#38BDF8'}
-                      fontSize={11}
+                      stroke={rightMetric === 'cardioKcal' ? 'rgb(var(--cardio))' : 'rgb(var(--strength))'}
+                      fontSize={13}
                     />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: '#131A26',
-                        borderColor: '#263246',
+                        backgroundColor: 'rgb(var(--surface))',
+                        borderColor: 'rgb(var(--line))',
                         borderRadius: '12px',
                         fontSize: '12px',
                       }}
@@ -445,7 +445,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                       yAxisId="right"
                       dataKey={rightMetric}
                       name={rightMetric === 'cardioKcal' ? '有氧消耗 (kcal)' : '重訓總量 (kg)'}
-                      fill={rightMetric === 'cardioKcal' ? '#F97316' : '#38BDF8'}
+                      fill={rightMetric === 'cardioKcal' ? 'rgb(var(--cardio))' : 'rgb(var(--strength))'}
                       fillOpacity={0.35}
                       radius={[4, 4, 0, 0]}
                     />
@@ -454,7 +454,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                       type="monotone"
                       dataKey="weightKg"
                       name="體重 (kg)"
-                      stroke="#10B981"
+                      stroke="rgb(var(--fat))"
                       strokeWidth={2}
                       dot={{ r: 2.5 }}
                       isAnimationActive={false}
@@ -464,7 +464,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                       type="monotone"
                       dataKey="weightMa7"
                       name="體重 7 日均"
-                      stroke="#34D399"
+                      stroke="rgb(var(--fat))"
                       strokeWidth={2}
                       strokeDasharray="4 4"
                       dot={false}
@@ -476,7 +476,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                       dataKey="fatMassKg"
                       connectNulls
                       name="脂肪重 (kg)"
-                      stroke="#F43F5E"
+                      stroke="rgb(var(--alert))"
                       strokeWidth={2}
                       dot={false}
                       isAnimationActive={false}
@@ -492,15 +492,15 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
             <div className="flex items-center gap-2">
               <Droplets className="h-4 w-4 text-cyan-400" />
               <div>
-                <h2 className="text-sm font-bold text-white">隔日體重波動原因拆解</h2>
-                <p className="text-[11px] text-slate-400">
+                <h2 className="text-base font-bold text-white">隔日體重波動原因拆解</h2>
+                <p className="text-[13px] text-slate-400">
                   綜合高鈉、高碳肝醣儲水、羽球/慢跑脫水與重訓儲水自動判讀
                 </p>
               </div>
             </div>
 
             {waterReasons.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-borderSubtle py-6 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-dashed border-borderSubtle py-6 text-center text-sm text-slate-500">
                 需要至少 2 天連續量測體重才能拆解隔日波動原因。
               </div>
             ) : (
@@ -509,11 +509,11 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                   <div key={r.date} className="rounded-xl bg-elevated/70 p-3 space-y-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-bold text-white">{r.date}</span>
+                        <span className="text-sm font-bold text-white">{r.date}</span>
                         {r.tags.map((tag) => (
                           <span
                             key={tag}
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            className={`rounded-full px-2 py-0.5 text-[13px] font-bold ${
                               tag.includes('減脂')
                                 ? 'bg-fat/20 text-fat'
                                 : tag.includes('高鈉') || tag.includes('高碳')
@@ -528,7 +528,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                         ))}
                       </div>
                       <span
-                        className={`text-xs font-extrabold ${
+                        className={`text-sm font-extrabold ${
                           r.weightDeltaKg <= 0 ? 'text-fat' : 'text-amber-300'
                         }`}
                       >
@@ -536,7 +536,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                         {r.weightDeltaKg} kg
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-400">{r.summary}</p>
+                    <p className="text-[13px] text-slate-400">{r.summary}</p>
                   </div>
                 ))}
               </div>
@@ -552,13 +552,13 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
           <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-white">真實 TDEE 反推與日常活動量 (NEAT)</h2>
-                <p className="text-[11px] text-slate-400">
+                <h2 className="text-base font-bold text-white">真實 TDEE 反推與日常活動量 (NEAT)</h2>
+                <p className="text-[13px] text-slate-400">
                   以「飲食攝取熱量 + 體重斜率」反推真實消耗，而非套用靜態公式
                 </p>
               </div>
               {tdee.hasLowConfidenceWarning && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[13px] font-bold text-amber-300">
                   <AlertTriangle className="h-3 w-3" />
                   低可信度飲食偏多 ({Math.round(tdee.lowConfidenceRatio * 100)}%)
                 </span>
@@ -575,37 +575,37 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
               <>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   <div className="rounded-xl bg-elevated/70 p-3">
-                    <p className="text-[11px] text-slate-400">真實 TDEE</p>
+                    <p className="text-[13px] text-slate-400">真實 TDEE</p>
                     <p className="mt-1 text-xl font-extrabold text-fat">
                       {tdee.trueTdeeKcal?.toLocaleString()}
                     </p>
-                    <p className="text-[10px] text-slate-500">kcal / 天</p>
+                    <p className="text-[13px] text-slate-500">kcal / 天</p>
                   </div>
                   <div className="rounded-xl bg-elevated/70 p-3">
-                    <p className="text-[11px] text-slate-400">估算 NEAT</p>
+                    <p className="text-[13px] text-slate-400">估算 NEAT</p>
                     <p className="mt-1 text-xl font-extrabold text-strength">
                       {tdee.estimatedNeatKcal?.toLocaleString() ?? '--'}
                     </p>
-                    <p className="text-[10px] text-slate-500">日常非運動消耗</p>
+                    <p className="text-[13px] text-slate-500">日常非運動消耗</p>
                   </div>
                   <div className="rounded-xl bg-elevated/70 p-3">
-                    <p className="text-[11px] text-slate-400">平均攝取</p>
+                    <p className="text-[13px] text-slate-400">平均攝取</p>
                     <p className="mt-1 text-xl font-extrabold text-white">
                       {tdee.avgDailyIntakeKcal?.toLocaleString()}
                     </p>
-                    <p className="text-[10px] text-slate-500">kcal / 天</p>
+                    <p className="text-[13px] text-slate-500">kcal / 天</p>
                   </div>
                   <div className="rounded-xl bg-elevated/70 p-3">
-                    <p className="text-[11px] text-slate-400">BMR + 均有氧</p>
+                    <p className="text-[13px] text-slate-400">BMR + 均有氧</p>
                     <p className="mt-1 text-xl font-extrabold text-cardio">
                       {tdee.avgBmrKcal !== null
                         ? (tdee.avgBmrKcal + (tdee.avgDailyCardioKcal || 0)).toLocaleString()
                         : '--'}
                     </p>
-                    <p className="text-[10px] text-slate-500">kcal / 天</p>
+                    <p className="text-[13px] text-slate-500">kcal / 天</p>
                   </div>
                 </div>
-                <p className="text-xs text-slate-300">{tdee.explanation}</p>
+                <p className="text-sm text-slate-300">{tdee.explanation}</p>
               </>
             )}
           </div>
@@ -615,50 +615,50 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
             <div className="flex items-center gap-2">
               <Clock className="h-4 w-4 text-strength" />
               <div>
-                <h2 className="text-sm font-bold text-white">進食視窗與時間節律</h2>
-                <p className="text-[11px] text-slate-400">
+                <h2 className="text-base font-bold text-white">進食視窗與時間節律</h2>
+                <p className="text-[13px] text-slate-400">
                   目標進食視窗 ≤ 10 小時；晚於 21:30 標記偏晚/宵夜
                 </p>
               </div>
             </div>
 
             {!eatingWindow.hasData ? (
-              <div className="rounded-xl border border-dashed border-borderSubtle py-6 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-dashed border-borderSubtle py-6 text-center text-sm text-slate-500">
                 還沒有可分析的日子。一天記錄兩餐以上，隔天就會開始統計（不含今天）。
               </div>
             ) : (
               <>
                 <div className="grid grid-cols-3 gap-2.5">
                   <div className="rounded-xl bg-elevated/70 p-3">
-                    <p className="text-[10px] text-slate-400">平均進食視窗</p>
+                    <p className="text-[13px] text-slate-400">平均進食視窗</p>
                     <p className="mt-1 text-lg font-extrabold text-white">{eatingWindow.avgWindowHours}h</p>
-                    <p className="text-[10px] text-slate-500">約斷食 {eatingWindow.avgFastingHours}h</p>
+                    <p className="text-[13px] text-slate-500">約斷食 {eatingWindow.avgFastingHours}h</p>
                   </div>
                   <div className="rounded-xl bg-elevated/70 p-3">
-                    <p className="text-[10px] text-slate-400">≤10h 達標天</p>
+                    <p className="text-[13px] text-slate-400">≤10h 達標天</p>
                     <p className="mt-1 text-lg font-extrabold text-fat">
                       {eatingWindow.goalMetDays}/{eatingWindow.daysAnalyzed}
                     </p>
-                    <p className="text-[10px] text-slate-500">天</p>
+                    <p className="text-[13px] text-slate-500">天</p>
                   </div>
                   <div className="rounded-xl bg-elevated/70 p-3">
-                    <p className="text-[10px] text-slate-400">偏晚進食天</p>
+                    <p className="text-[13px] text-slate-400">偏晚進食天</p>
                     <p className="mt-1 text-lg font-extrabold text-amber-300">{eatingWindow.lateMealDays}</p>
-                    <p className="text-[10px] text-slate-500">≥ 21:30</p>
+                    <p className="text-[13px] text-slate-500">≥ 21:30</p>
                   </div>
                 </div>
                 <div className="space-y-1.5">
                   {eatingWindow.rows.slice(0, 5).map((row) => (
                     <div
                       key={row.date}
-                      className="flex items-center justify-between rounded-xl bg-canvas/60 px-3 py-2 text-xs"
+                      className="flex items-center justify-between rounded-xl bg-canvas/60 px-3 py-2 text-sm"
                     >
                       <span className="font-semibold text-slate-200">{row.date}</span>
                       <span className="text-slate-400">
                         {row.firstMealTime} – {row.lastMealTime}
                       </span>
                       <span
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                        className={`rounded-md px-2 py-0.5 text-[13px] font-bold ${
                           row.isLateMeal
                             ? 'bg-amber-500/20 text-amber-300'
                             : row.withinGoal
@@ -680,8 +680,8 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
             <div className="flex items-center gap-2">
               <Zap className="h-4 w-4 text-cardio" />
               <div>
-                <h2 className="text-sm font-bold text-white">碳水攝取 × 運動表現對比</h2>
-                <p className="text-[11px] text-slate-400">
+                <h2 className="text-base font-bold text-white">碳水攝取 × 運動表現對比</h2>
+                <p className="text-[13px] text-slate-400">
                   低碳日（&lt; 150g）vs 碳水充足日（≥ 150g）的慢跑效率、RPE 與重訓量
                 </p>
               </div>
@@ -695,7 +695,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
               />
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-2 gap-3 text-sm">
                   <div className="rounded-xl bg-elevated/70 p-3 space-y-1">
                     <p className="font-bold text-amber-300">低碳日（{fueling.lowCarb.count} 天）</p>
                     <p className="text-slate-300">
@@ -717,7 +717,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                     </p>
                   </div>
                 </div>
-                <p className="text-xs text-slate-300">{fueling.insight}</p>
+                <p className="text-sm text-slate-300">{fueling.insight}</p>
               </>
             )}
           </div>
@@ -725,19 +725,19 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
           {/* Daily Calorie Balance & Sodium Table */}
           <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
             <div>
-              <h2 className="text-sm font-bold text-white">每日熱量平衡 × 蛋白質 × 高鈉追蹤</h2>
-              <p className="text-[11px] text-slate-400">
+              <h2 className="text-base font-bold text-white">每日熱量平衡 × 蛋白質 × 高鈉追蹤</h2>
+              <p className="text-[13px] text-slate-400">
                 估算平衡 = 攝取 − (BMR + 有氧)；蛋白建議 1.4–2.0 g/kg；鈉 ≥ 2,300mg 需留意水腫
               </p>
             </div>
 
             {nutritionSeries.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-borderSubtle py-6 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-dashed border-borderSubtle py-6 text-center text-sm text-slate-500">
                 尚無飲食紀錄
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-borderSubtle text-slate-400">
                       <th className="py-2 pr-2">日期</th>
@@ -758,7 +758,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                         <td className="px-2 py-2.5 text-right font-bold text-strength">
                           {row.proteinG}g
                           {row.proteinPerKg !== null && (
-                            <span className="ml-1 text-[10px] font-normal text-slate-400">
+                            <span className="ml-1 text-[13px] font-normal text-slate-400">
                               ({row.proteinPerKg})
                             </span>
                           )}
@@ -814,7 +814,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
             <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-2.5">
               <div className="flex items-center gap-2">
                 <Activity className="h-4 w-4 text-cardio" />
-                <h3 className="text-sm font-bold text-white">ACWR 訓練負荷疲勞比</h3>
+                <h3 className="text-base font-bold text-white">ACWR 訓練負荷疲勞比</h3>
               </div>
               {!fatigue.acwrReady ? (
                 <MaturityBar
@@ -831,7 +831,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                   <div className="flex items-baseline gap-2">
                     <span className="text-3xl font-extrabold text-white">{fatigue.acwrRatio}</span>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      className={`rounded-full px-2 py-0.5 text-[13px] font-bold ${
                         fatigue.acwrStatus === '理想區間'
                           ? 'bg-fat/20 text-fat'
                           : fatigue.acwrStatus === '過度訓練警示'
@@ -842,7 +842,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                       {fatigue.acwrStatus}
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] text-slate-400">
+                  <p className="mt-1 text-[13px] text-slate-400">
                     近 7 日負荷 {fatigue.acuteLoad7d} / 28 日週均 {fatigue.chronicWeeklyAvg}（理想 0.8–1.3）
                   </p>
                 </div>
@@ -852,25 +852,25 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
             <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-2">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-strength" />
-                <h3 className="text-sm font-bold text-white">胸肩 / 背 推拉平衡比（護肩）</h3>
+                <h3 className="text-base font-bold text-white">胸肩 / 背 推拉平衡比（護肩）</h3>
               </div>
               <div className="flex items-baseline gap-2">
                 <span className="text-3xl font-extrabold text-strength">
                   {fatigue.pushPullRatio !== null ? fatigue.pushPullRatio : '--'}
                 </span>
-                <span className="text-xs text-slate-400">
+                <span className="text-sm text-slate-400">
                   推 {fatigue.pushSets7d} 組 / 拉 {fatigue.pullSets7d} 組
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">{fatigue.pushPullAdvice}</p>
+              <p className="text-[13px] text-slate-400">{fatigue.pushPullAdvice}</p>
             </div>
           </div>
 
           {/* Per-Muscle Recovery Days */}
           <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
             <div>
-              <h2 className="text-sm font-bold text-white">各肌群恢復狀態（距上次訓練）</h2>
-              <p className="text-[11px] text-slate-400">
+              <h2 className="text-base font-bold text-white">各肌群恢復狀態（距上次訓練）</h2>
+              <p className="text-[13px] text-slate-400">
                 協助快速判斷今天最適合練哪個部位
               </p>
             </div>
@@ -888,11 +888,11 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                       : 'border-borderSubtle bg-canvas/50'
                   }`}
                 >
-                  <p className="text-xs font-bold text-white">{item.muscle}</p>
-                  <p className="mt-1 text-sm font-extrabold text-slate-100">
+                  <p className="text-sm font-bold text-white">{item.muscle}</p>
+                  <p className="mt-1 text-base font-extrabold text-slate-100">
                     {item.daysSince !== null ? `${item.daysSince} 天` : '--'}
                   </p>
-                  <p className="mt-0.5 text-[10px] text-slate-400">{item.status}</p>
+                  <p className="mt-0.5 text-[13px] text-slate-400">{item.status}</p>
                 </div>
               ))}
             </div>
@@ -902,14 +902,14 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
           <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-white">肌力進步 × 骨骼肌重量</h2>
-                <p className="text-[11px] text-slate-400">可切換「絕對 1RM」或「相對肌力」</p>
+                <h2 className="text-base font-bold text-white">肌力進步 × 骨骼肌重量</h2>
+                <p className="text-[13px] text-slate-400">可切換「絕對 1RM」或「相對肌力」</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="flex gap-1 rounded-xl bg-canvas p-1">
                   <button
                     onClick={() => setStrengthMode('absolute')}
-                    className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                    className={`rounded-lg px-2 py-1 text-[13px] font-semibold ${
                       strengthMode === 'absolute' ? 'bg-strength text-canvas' : 'text-slate-400'
                     }`}
                   >
@@ -917,7 +917,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                   </button>
                   <button
                     onClick={() => setStrengthMode('relative')}
-                    className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                    className={`rounded-lg px-2 py-1 text-[13px] font-semibold ${
                       strengthMode === 'relative' ? 'bg-strength text-canvas' : 'text-slate-400'
                     }`}
                   >
@@ -928,7 +928,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                   <select
                     value={activeExId}
                     onChange={(e) => setSelectedExId(e.target.value)}
-                    className="rounded-xl border border-borderSubtle bg-elevated px-2.5 py-1.5 text-xs font-semibold text-white"
+                    className="rounded-xl border border-borderSubtle bg-elevated px-2.5 py-1.5 text-sm font-semibold text-white"
                   >
                     {weightedExercises.map((ex) => (
                       <option key={ex.id} value={ex.id}>
@@ -942,20 +942,20 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
 
             <div className="h-56 w-full">
               {strengthVsMuscleSeries.length === 0 ? (
-                <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-borderSubtle text-xs text-slate-500">
+                <div className="flex h-full items-center justify-center rounded-xl border border-dashed border-borderSubtle text-sm text-slate-500">
                   尚無負重訓練紀錄
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={strengthVsMuscleSeries} margin={{ top: 10, right: 0, left: -16, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
-                    <XAxis dataKey="date" stroke="#64748B" fontSize={11} />
-                    <YAxis yAxisId="left" domain={['auto', 'auto']} stroke="#38BDF8" fontSize={11} />
-                    <YAxis yAxisId="right" orientation="right" domain={['auto', 'auto']} stroke="#10B981" fontSize={11} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
+                    <XAxis dataKey="date" stroke="rgb(var(--mute))" fontSize={13} />
+                    <YAxis yAxisId="left" domain={['auto', 'auto']} stroke="rgb(var(--strength))" fontSize={13} />
+                    <YAxis yAxisId="right" orientation="right" domain={['auto', 'auto']} stroke="rgb(var(--fat))" fontSize={13} />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: '#131A26',
-                        borderColor: '#263246',
+                        backgroundColor: 'rgb(var(--surface))',
+                        borderColor: 'rgb(var(--line))',
                         borderRadius: '12px',
                         fontSize: '12px',
                       }}
@@ -966,7 +966,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                       type="monotone"
                       dataKey={strengthMode === 'absolute' ? 'estimated1Rm' : 'relative1Rm'}
                       name={strengthMode === 'absolute' ? '預估 1RM (kg)' : '相對肌力 (1RM/體重)'}
-                      stroke="#38BDF8"
+                      stroke="rgb(var(--strength))"
                       strokeWidth={2.5}
                       dot={{ r: 4 }}
                       isAnimationActive={false}
@@ -977,7 +977,7 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                       dataKey="skeletalMuscleKg"
                       connectNulls
                       name="骨骼肌重量 (kg)"
-                      stroke="#10B981"
+                      stroke="rgb(var(--fat))"
                       strokeWidth={2}
                       strokeDasharray="4 4"
                       dot={{ r: 3 }}
@@ -992,28 +992,28 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
           {/* Weekly Muscle Group Effective Sets */}
           <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
             <div>
-              <h2 className="text-sm font-bold text-white">近 7 日各肌群有效組數（主 +1 / 次 +0.5）</h2>
-              <p className="text-[11px] text-slate-400">
+              <h2 className="text-base font-bold text-white">近 7 日各肌群有效組數（主 +1 / 次 +0.5）</h2>
+              <p className="text-[13px] text-slate-400">
                 虛線標記減脂期保肌建議區間：{weeklySetGoalMin}–{weeklySetGoalMax} 有效組 / 週
               </p>
             </div>
             <div className="h-52 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={weeklyMuscleData} layout="vertical" margin={{ top: 4, right: 16, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" />
-                  <XAxis type="number" stroke="#64748B" fontSize={11} domain={[0, Math.max(weeklySetGoalMax + 2, 16)]} />
-                  <YAxis dataKey="muscle" type="category" stroke="#E2E8F0" fontSize={12} width={44} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgb(var(--line))" />
+                  <XAxis type="number" stroke="rgb(var(--mute))" fontSize={13} domain={[0, Math.max(weeklySetGoalMax + 2, 16)]} />
+                  <YAxis dataKey="muscle" type="category" stroke="rgb(var(--ink))" fontSize={13} width={44} />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: '#131A26',
-                      borderColor: '#263246',
+                      backgroundColor: 'rgb(var(--surface))',
+                      borderColor: 'rgb(var(--line))',
                       borderRadius: '12px',
                       fontSize: '12px',
                     }}
                   />
-                  <ReferenceLine x={weeklySetGoalMin} stroke="#10B981" strokeDasharray="4 4" />
-                  <ReferenceLine x={weeklySetGoalMax} stroke="#F59E0B" strokeDasharray="4 4" />
-                  <Bar dataKey="sets" name="有效組數" fill="#38BDF8" radius={[0, 6, 6, 0]} />
+                  <ReferenceLine x={weeklySetGoalMin} stroke="rgb(var(--fat))" strokeDasharray="4 4" />
+                  <ReferenceLine x={weeklySetGoalMax} stroke="rgb(var(--amber))" strokeDasharray="4 4" />
+                  <Bar dataKey="sets" name="有效組數" fill="rgb(var(--strength))" radius={[0, 6, 6, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -1022,18 +1022,18 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
           {/* Aerobic Efficiency Table */}
           <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
             <div>
-              <h2 className="text-sm font-bold text-white">有氧心肺效率與燃脂強度</h2>
-              <p className="text-[11px] text-slate-400">
+              <h2 className="text-base font-bold text-white">有氧心肺效率與燃脂強度</h2>
+              <p className="text-[13px] text-slate-400">
                 慢跑 m/beat 越高代表心肺越進步；等效 METs 衡量體重校準後真實強度
               </p>
             </div>
             {aerobicSeries.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-borderSubtle py-6 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-dashed border-borderSubtle py-6 text-center text-sm text-slate-500">
                 尚無有氧紀錄
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-borderSubtle text-slate-400">
                       <th className="py-2 pr-2">日期 / 類型</th>
@@ -1048,11 +1048,11 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
                       <tr key={row.id} className="border-b border-borderSubtle/50 last:border-0">
                         <td className="py-2.5 pr-2">
                           <p className="font-semibold text-slate-100">{row.activityType}</p>
-                          <p className="text-[10px] text-slate-500">{row.date}</p>
+                          <p className="text-[13px] text-slate-500">{row.date}</p>
                         </td>
                         <td className="px-2 py-2.5 text-right text-slate-300">{row.durationMin} 分</td>
                         <td className="px-2 py-2.5 text-right font-semibold text-cardio">
-                          {row.kcalPerMin} <span className="text-[10px] font-normal text-slate-400">kcal/m</span>
+                          {row.kcalPerMin} <span className="text-[13px] font-normal text-slate-400">kcal/m</span>
                         </td>
                         <td className="px-2 py-2.5 text-right font-bold text-strength">
                           {row.estimatedMets !== null ? row.estimatedMets.toFixed(1) : '--'}
@@ -1071,11 +1071,11 @@ export const CrossAnalysisPage: React.FC<CrossAnalysisPageProps> = ({
           {/* Next-day Activity Delta Table */}
           <div className="rounded-2xl border border-borderSubtle bg-surface p-4 space-y-3">
             <div>
-              <h2 className="text-sm font-bold text-white">不同運動隔日平均變化</h2>
-              <p className="text-[11px] text-slate-400">區分流汗脫水與真實脂肪變化</p>
+              <h2 className="text-base font-bold text-white">不同運動隔日平均變化</h2>
+              <p className="text-[13px] text-slate-400">區分流汗脫水與真實脂肪變化</p>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-borderSubtle text-slate-400">
                     <th className="py-2 pr-2">前一日類型</th>
