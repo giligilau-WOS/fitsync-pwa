@@ -44,14 +44,14 @@ import {
   settlePendingSync,
 } from './services/localStore';
 import {
-  applyRecordChanges,
-  appendWaterRows,
+  SheetAccess,
   getCachedGoogleToken,
+  googleAccess,
   preloadGoogleLogin,
-  pullAllFromGoogleSheets,
   pullAllFromPublicCsv,
   requestGoogleAccessToken,
 } from './services/googleSheets';
+import { relayAccess } from './services/sheetRelay';
 import {
   addPendingWater,
   bodyKey,
@@ -65,6 +65,7 @@ import {
 import { missingFromDevice, parseBackup, settingsFromBackup } from './services/backup';
 import { UpdateBanner } from './components/UpdateBanner';
 import { Toast, ToastMessage } from './components/Toast';
+import { errorText } from './utils/errorText';
 import { applyTheme } from './utils/theme';
 import { SyncStatus, TodayPage } from './pages/TodayPage';
 import { StrengthPage } from './pages/StrengthPage';
@@ -96,11 +97,6 @@ const RECORD_TYPES: RecordType[] = ['body', 'cardio', 'strength', 'diet'];
 const AUTO_SYNC_EVERY_MS = 60_000;
 
 /** fetch() reports a lost connection as a TypeError with an English message. */
-const errorText = (err: unknown) =>
-  err instanceof TypeError || !(err instanceof Error)
-    ? '連不上 Google，請確認網路後再試。'
-    : err.message;
-
 const newWaterTapId = () => `w_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
 export function App() {
@@ -163,10 +159,19 @@ export function App() {
     saveSettings(next);
   };
 
-  const ensureToken = async (clientId: string) => {
-    const existing = getCachedGoogleToken();
-    if (existing) return existing;
-    return requestGoogleAccessToken(clientId);
+  /** Read and write access that needs nothing from the user right now, if there is any. */
+  const readyAccess = (): SheetAccess | null => {
+    // Read from storage: the settings dialog saves just before syncing.
+    const { relayUrl, spreadsheetId } = loadSettings();
+    if (relayUrl) return relayAccess(relayUrl);
+    const token = getCachedGoogleToken();
+    return token ? googleAccess(spreadsheetId.trim(), token) : null;
+  };
+  const accessOrSignIn = async (): Promise<SheetAccess> => {
+    const ready = readyAccess();
+    if (ready) return ready;
+    const { googleClientId, spreadsheetId } = loadSettings();
+    return googleAccess(spreadsheetId.trim(), await requestGoogleAccessToken(googleClientId));
   };
 
   // Uploads and refreshes run one at a time: overlapping uploads would write rows twice, and a
@@ -192,9 +197,9 @@ export function App() {
   };
 
   /** Replace local records with the sheet's, keeping what is still waiting to be uploaded. */
-  const pullSheet = async (sid: string, token: string | null) => {
-    const pulled: SheetData & { missingTabs?: string[] } = token
-      ? await pullAllFromGoogleSheets(sid, token)
+  const pullSheet = async (sid: string, access: SheetAccess | null) => {
+    const pulled: SheetData & { missingTabs?: string[] } = access
+      ? await access.pull()
       : await pullByLink(sid);
     // A missing tab says nothing about its records, so leave those alone.
     const missing = new Set(pulled.missingTabs ?? []);
@@ -218,27 +223,28 @@ export function App() {
 
   /**
    * Refresh asked for by the user. Reading by link needs no sign-in, so the Google window only
-   * opens to upload, or when the sheet is not shared by link.
+   * opens to upload, or when the sheet is not shared by link. With the user's own upload script
+   * it never opens.
    */
   const refreshForUser = async (sid: string, upload: boolean) => {
     const { googleClientId } = loadSettings();
     const canSignIn = googleClientId.trim() !== '';
-    const refresh = (token: string | null) =>
+    const refresh = (access: SheetAccess | null) =>
       runExclusive(async () => {
-        if (token) await pushPending(sid, token);
-        return pullSheet(sid, token);
+        if (access) await pushPending(access);
+        return pullSheet(sid, access);
       });
-    const signInAndRefresh = async () => refresh(await ensureToken(googleClientId));
+    const signInAndRefresh = async () => refresh(await accessOrSignIn());
 
     // Browsers only allow the window right after the tap, so do not try the link first when it
     // is already known to fail.
     const { sid: triedSid, works } = linkRef.current;
     if (canSignIn && (upload || (triedSid === sid && !works))) return signInAndRefresh();
-    const token = getCachedGoogleToken();
+    const access = readyAccess();
     try {
-      return await refresh(token);
+      return await refresh(access);
     } catch (err) {
-      if (token || !canSignIn || !navigator.onLine || linkRef.current.works) throw err;
+      if (access || !canSignIn || !navigator.onLine || linkRef.current.works) throw err;
       return signInAndRefresh();
     }
   };
@@ -291,10 +297,10 @@ export function App() {
     lastAutoSyncRef.current = Date.now();
     setIsSyncing(true);
     try {
-      const token = getCachedGoogleToken();
+      const access = readyAccess();
       await runExclusive(async () => {
-        if (token) await pushPending(sid, token);
-        await pullSheet(sid, token);
+        if (access) await pushPending(access);
+        await pullSheet(sid, access);
       });
     } catch {
       setStale(true);
@@ -305,7 +311,8 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (loadSettings().googleClientId.trim()) preloadGoogleLogin();
+    const { googleClientId, relayUrl } = loadSettings();
+    if (googleClientId.trim() && !relayUrl) preloadGoogleLogin();
     const onConnection = () => {
       setOnline(navigator.onLine);
       autoSync();
@@ -322,20 +329,17 @@ export function App() {
   }, [autoSync]);
 
   const handleSyncPushPending = async () => {
-    // Read from storage: the settings dialog saves just before calling this.
-    const { spreadsheetId, googleClientId } = loadSettings();
-    const sid = spreadsheetId.trim();
-    if (!sid) throw new Error('請先填入 Google 試算表 ID。');
-    const token = await ensureToken(googleClientId);
-    await runExclusive(() => pushPending(sid, token));
+    if (!loadSettings().spreadsheetId.trim()) throw new Error('請先填入 Google 試算表 ID。');
+    const access = await accessOrSignIn();
+    await runExclusive(() => pushPending(access));
   };
 
-  const pushPending = async (sid: string, token: string) => {
+  const pushPending = async (access: SheetAccess) => {
     if (loadPendingSync().length === 0) return;
     const markUploaded = (items: PendingSyncItem[]) =>
       setPendingSync(removePendingSync(items.map((x) => x.id)));
 
-    const sheet = await pullAllFromGoogleSheets(sid, token);
+    const sheet = await access.pull();
     const todo = settlePendingSync(sheet);
     setPendingSync(todo);
     setUploading(todo);
@@ -352,7 +356,7 @@ export function App() {
       for (const type of RECORD_TYPES) {
         const changes = todo.filter((x) => x.type === type);
         if (changes.length === 0) continue;
-        await applyRecordChanges(sid, token, type, changes);
+        await access.applyChanges(type, changes);
         markUploaded(changes);
       }
       const water = todo.filter((x) => x.type === 'water');
@@ -370,7 +374,7 @@ export function App() {
             tap: isWaterTap(item) ? item : undefined,
           };
         });
-        await appendWaterRows(sid, token, rows);
+        await access.appendWater(rows);
         markUploaded(water);
       }
     } finally {
@@ -380,12 +384,12 @@ export function App() {
     setSyncError(null);
   };
 
-  // Upload queued changes 1.5s after the last one, when already signed in with Google.
+  // Upload queued changes 1.5s after the last one, when that needs no sign-in.
   useEffect(() => {
     if (pendingSync.length === 0) return;
     if (isSyncing || !online) return;
     if (!settings.spreadsheetId.trim()) return;
-    if (!getCachedGoogleToken()) return;
+    if (!readyAccess()) return;
 
     const timer = setTimeout(async () => {
       if (loadPendingSync().length === 0) return;
@@ -636,11 +640,13 @@ export function App() {
     (s) => `${shortName(s.exerciseName)}第 ${s.setNumber} 組`,
   );
 
-  const canUpload = Boolean(settings.spreadsheetId.trim() && settings.googleClientId.trim());
+  const canUpload = Boolean(
+    settings.spreadsheetId.trim() && (settings.relayUrl || settings.googleClientId.trim()),
+  );
   const sync: SyncStatus = {
     busy: isSyncing,
     online,
-    needsLogin: pendingSync.length > 0 && canUpload && !getCachedGoogleToken(),
+    needsLogin: pendingSync.length > 0 && canUpload && !readyAccess(),
     needsSetup: pendingSync.length > 0 && !canUpload,
     pending: pendingSync.length,
     stale,

@@ -327,7 +327,8 @@ export function exportAllDataAsJson(): string {
   return JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
-      settings: loadSettings(),
+      // The address works like a password, so it stays out of a file that may be passed on.
+      settings: { ...loadSettings(), relayUrl: undefined },
       bodyMetrics: loadBodyMetrics(),
       cardio: loadCardioEntries(),
       strength: loadStrengthSets(),

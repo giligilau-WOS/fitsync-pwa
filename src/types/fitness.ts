@@ -209,6 +209,8 @@ export interface DietEntry {
 export interface AppSettings {
   spreadsheetId: string;
   googleClientId: string;
+  /** Address of the user's own upload script. Whoever has it can change the sheet. */
+  relayUrl?: string;
   targetWeightKg: number;
   targetBodyFatPct: number;
   heightCm?: number;

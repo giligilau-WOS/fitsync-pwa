@@ -133,11 +133,26 @@ npm ci && npm test && npm run build
 - **登入（`src/services/googleSheets.ts` 的 `rememberToken()`）：** 記在這支手機的 `localStorage`，到期就刪。Google 回 401 或 403 時也會刪，下次可以換帳號。備份檔不包含它。
 - 測試在 `src/__tests__/token.test.ts`。
 
+## 第十批：上傳也不用登入
+
+- **使用者的要求：** 隔一小時上傳還要登入，也想省掉。Google 不讓純網頁 app 登入超過一小時，所以改由試算表裡的程式代為寫入。
+- **試算表的程式（`apps-script/fitsync-upload.gs`）：** 使用者貼進自己試算表的 Apps Script，部署成網頁應用程式，執行身分選「我」，存取權選「所有人」。只處理 FitSync 的五個分頁。
+  - app 的設定頁直接複製這個檔案的內容。**改了這個檔案，使用者要自己重新貼上並部署新版本才會生效**，所以新 app 要能搭配舊程式。
+- **app 這邊（`src/services/sheetRelay.ts`）：** `relayAccess(url)` 和 `googleAccess(sid, token)` 都實作 `SheetAccess`。`src/App.tsx` 的 `readyAccess()` 選一個：有網址就用網址，否則用還沒過期的登入。
+  - 只能用 `text/plain` 的 POST。改成 JSON 或加自訂標頭，瀏覽器會先送預檢，Apps Script 不會回應。
+  - 寫入時附上剛才讀到的那一列（`was`）。如果試算表同時被改過，程式整批不寫，app 重讀後再試，最多三次。
+  - 找哪一列、怎麼寫，兩種方式共用 `planRecordChanges()`。
+- **網址等於密碼：** 知道的人可以讀寫紀錄。只存在裝置的 `localStorage`，不寫進備份檔，也不可以寫進這個公開的 repo。
+- **畫面（`src/components/UploadSetup.tsx`）：** 設定頁有安裝步驟、複製程式和連線。連線後隱藏試算表 ID 和 Client ID。網址不屬於設定裡的那份試算表時，不會連線。
+- 沒有裝的人，登入方式跟第九批一樣。
+- 隱私權頁面原本寫登入只存在記憶體，已更正。
+- 測試在 `src/__tests__/relay.test.ts`，會用假的試算表實際執行 `.gs` 檔。**還沒有在真的 Apps Script 上跑過。**
+
 ## 還沒修的項目
 
 - [ ] 修改與刪除只用模擬的 Google 回應測過，還沒有寫入真實試算表。
 - [ ] 新主畫面、重訓畫面和進階數據還沒在真的 iPhone 上測過，只用模擬手機尺寸的瀏覽器看過。
-- [ ] 上傳要登入 Google，登入最多維持一小時。這是 Google 對純網頁 app 的限制。要完全免登入，得在試算表裡放一段 Apps Script 代為讀寫，還沒做，要先問使用者。
+- [ ] 免登入上傳（第十批）要使用者自己安裝一次，裝完要確認真的寫得進試算表。
 - [ ] 部署流程不會自動跑測試，推上 `main` 前要自己跑 `npx vitest run`。
 
 ### 需要使用者自己處理

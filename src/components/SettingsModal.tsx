@@ -20,7 +20,9 @@ import {
 import { isWaterTap } from '../services/pendingMerge';
 import { preloadGoogleLogin } from '../services/googleSheets';
 import { exportAllDataAsJson, loadSettings } from '../services/localStore';
+import { errorText } from '../utils/errorText';
 import { localDateString } from '../utils/localDate';
+import { UploadSetup } from './UploadSetup';
 
 const MAX_PENDING_SHOWN = 20;
 
@@ -120,12 +122,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const pendingCount = pendingItems.length;
-  const canUpload = draft.googleClientId.trim() !== '';
+  const connected = Boolean(settings.relayUrl);
+  const canUpload = connected || draft.googleClientId.trim() !== '';
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isOpen && canUpload) preloadGoogleLogin();
-  }, [isOpen, canUpload]);
+    if (isOpen && canUpload && !connected) preloadGoogleLogin();
+  }, [isOpen, canUpload, connected]);
 
   // Keep the page behind from scrolling instead of the dialog.
   useEffect(() => {
@@ -139,7 +142,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const saveNow = (change: Pick<AppSettings, 'theme'> | Pick<AppSettings, 'waterCupMl'>) => {
+  const saveNow = (change: Partial<AppSettings>) => {
     setDraft((prev) => ({ ...prev, ...change }));
     onSaveSettings({ ...settings, ...change });
   };
@@ -184,7 +187,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       await onSyncPull();
       setSyncMessage({ ok: true, text: '已從 Google Sheets 成功同步最新資料！' });
     } catch (err) {
-      setSyncMessage({ ok: false, text: err instanceof Error ? err.message : '同步失敗' });
+      setSyncMessage({ ok: false, text: errorText(err) });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleConnect = async (relay: { relayUrl: string; spreadsheetId: string }) => {
+    saveNow(relay);
+    setSyncing(true);
+    setSyncMessage(null);
+    try {
+      await onSyncPull(); // uploads what is waiting first
+      setSyncMessage({ ok: true, text: '連線成功，紀錄都已經同步。之後不用再登入。' });
+    } catch (err) {
+      setSyncMessage({ ok: false, text: `已經連線，但這次沒有同步完成：${errorText(err)}` });
     } finally {
       setSyncing(false);
     }
@@ -198,7 +215,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       await onSyncPushPending();
       setSyncMessage({ ok: true, text: '待同步資料已成功寫入 Google Sheets！' });
     } catch (err) {
-      setSyncMessage({ ok: false, text: err instanceof Error ? err.message : '寫入失敗' });
+      setSyncMessage({ ok: false, text: errorText(err) });
     } finally {
       setSyncing(false);
     }
@@ -263,6 +280,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <Cloud className="h-4 w-4" />
               Google Sheets 雲端資料庫
             </div>
+            <UploadSetup
+              connected={connected}
+              spreadsheetId={draft.spreadsheetId}
+              busy={syncing}
+              onConnect={handleConnect}
+              onDisconnect={() => saveNow({ relayUrl: undefined })}
+            />
+            {/* Not needed while connected: the script belongs to one sheet and runs as the user. */}
+            {!connected && (
+            <>
             <div>
               <label className="mb-1 block text-sm text-slate-400">試算表 ID (Spreadsheet ID)</label>
               <input
@@ -285,9 +312,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="w-full rounded-xl border border-borderSubtle bg-elevated px-3 py-2 text-sm text-white focus:border-strength focus:outline-none"
               />
               <p className="mt-1 text-[13px] text-slate-500">
-                試算表設成「知道連結的任何人皆可檢視」時，拉取不用登入。上傳才需要 Client ID 和登入，登入一次可以用一小時。
+                試算表設成「知道連結的任何人皆可檢視」時，拉取不用登入。沒有裝上面的小程式時，上傳需要 Client ID 和登入，登入一次可以用一小時。
               </p>
             </div>
+            </>
+            )}
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 onClick={handlePull}
@@ -320,7 +349,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <p className="text-sm font-semibold text-slate-200">待同步的紀錄</p>
                 {!canUpload && (
                   <p className="text-[13px] text-amber-300">
-                    還沒填 Client ID，所以無法上傳。填好後再按上傳；若試算表已有相同紀錄，按「拉取最新試算表」就會自動消除。
+                    還沒設定上傳方式。設定好後再按上傳；若試算表已有相同紀錄，按「拉取最新試算表」就會自動消除。
                   </p>
                 )}
                 {pendingItems.slice(0, MAX_PENDING_SHOWN).map((item) => (

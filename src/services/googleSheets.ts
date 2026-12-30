@@ -28,6 +28,8 @@ import {
 } from '../types/fitness';
 import { SheetData, bodyKey } from './pendingMerge';
 
+export type SheetTab = 'Sheet1' | 'Cardio_Log' | 'Strength_Log' | 'Diet_Log' | 'Water_Log';
+
 const SHEETS_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 
@@ -321,38 +323,38 @@ function parseStrengthRows(rows: string[][]): StrengthSetEntry[] {
     }));
 }
 
+/** Records from the rows of the five tabs. Header rows are recognised and skipped. */
+export function sheetDataFromRows(tabs: Record<SheetTab, string[][]>): SheetData {
+  const records = (tab: SheetTab, header: string) =>
+    tabs[tab].filter((r, i) => i > 0 || r[0]?.trim().toLowerCase() !== header);
+  return {
+    bodyMetrics: tabs.Sheet1.flatMap((r) => parseOkokRow(r) ?? []).sort((a, b) =>
+      a.date.localeCompare(b.date),
+    ),
+    cardio: parseCardioRows(records('Cardio_Log', 'id')).sort((a, b) =>
+      b.date.localeCompare(a.date),
+    ),
+    strength: parseStrengthRows(records('Strength_Log', 'id')),
+    diet: parseDietRows(records('Diet_Log', 'id')),
+    water: parseWaterRows(records('Water_Log', 'date')),
+  };
+}
+
 export async function pullAllFromGoogleSheets(
   spreadsheetId: string,
   token: string,
 ): Promise<SheetData> {
   await ensureWorkoutTabsExist(spreadsheetId, token);
-
-  const [bodyRes, cardioRes, strengthRes, dietRes, waterRes] = await Promise.all([
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Sheet1!A4:S`, token),
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Cardio_Log!A2:N`, token),
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Strength_Log!A2:R`, token),
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Diet_Log!A2:P`, token),
-    sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A2:G`, token),
+  const read = async (range: string): Promise<string[][]> =>
+    (await sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/${range}`, token)).values || [];
+  const [Sheet1, Cardio_Log, Strength_Log, Diet_Log, Water_Log] = await Promise.all([
+    read('Sheet1!A4:S'),
+    read('Cardio_Log!A2:N'),
+    read('Strength_Log!A2:R'),
+    read('Diet_Log!A2:P'),
+    read('Water_Log!A2:G'),
   ]);
-
-  const bodyMetrics: BodyMetricEntry[] = [];
-  for (const row of bodyRes.values || []) {
-    const parsed = parseOkokRow(row);
-    if (parsed) bodyMetrics.push(parsed);
-  }
-
-  const cardio = parseCardioRows(cardioRes.values || []);
-  const strength = parseStrengthRows(strengthRes.values || []);
-  const diet = parseDietRows(dietRes.values || []);
-  const water = parseWaterRows(waterRes.values || []);
-
-  return {
-    bodyMetrics: bodyMetrics.sort((a, b) => a.date.localeCompare(b.date)),
-    cardio: cardio.sort((a, b) => b.date.localeCompare(a.date)),
-    strength,
-    diet,
-    water,
-  };
+  return sheetDataFromRows({ Sheet1, Cardio_Log, Strength_Log, Diet_Log, Water_Log });
 }
 
 function parseCsvRows(csvText: string): string[][] {
@@ -455,12 +457,6 @@ export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<Sheet
     fetchLogTab(spreadsheetId, 'Water_Log', WATER_HEADERS),
   ]);
 
-  const bodyMetrics: BodyMetricEntry[] = [];
-  for (const row of bodyRows) {
-    const parsed = parseOkokRow(row);
-    if (parsed) bodyMetrics.push(parsed);
-  }
-
   const missingTabs = Object.entries({
     Cardio_Log: cardioRows,
     Strength_Log: strengthRows,
@@ -471,16 +467,18 @@ export async function pullAllFromPublicCsv(spreadsheetId: string): Promise<Sheet
     .map(([name]) => name);
 
   return {
-    bodyMetrics: bodyMetrics.sort((a, b) => a.date.localeCompare(b.date)),
-    cardio: parseCardioRows(cardioRows ?? []).sort((a, b) => b.date.localeCompare(a.date)),
-    strength: parseStrengthRows(strengthRows ?? []),
-    diet: parseDietRows(dietRows ?? []),
-    water: parseWaterRows(waterRows ?? []),
+    ...sheetDataFromRows({
+      Sheet1: bodyRows,
+      Cardio_Log: cardioRows ?? [],
+      Strength_Log: strengthRows ?? [],
+      Diet_Log: dietRows ?? [],
+      Water_Log: waterRows ?? [],
+    }),
     missingTabs,
   };
 }
 
-type Cell = string | number | null;
+export type Cell = string | number | null;
 
 function cardioRow(entry: CardioEntry): Cell[] {
   return [
@@ -545,7 +543,7 @@ function strengthRow(e: StrengthSetEntry): Cell[] {
   ];
 }
 
-const RECORD_TABS: Record<RecordType, string> = {
+export const RECORD_TABS: Record<RecordType, SheetTab> = {
   body: 'Sheet1',
   cardio: 'Cardio_Log',
   strength: 'Strength_Log',
@@ -581,21 +579,9 @@ function findRecordRow(type: RecordType, rows: string[][], entry: RecordEntry): 
   return exact >= 0 ? exact : parsed.findIndex(sameKey);
 }
 
-/**
- * Write queued additions, edits and deletes of one record type. Rows are looked up right before
- * writing, and records already present are updated in place, so repeating a call is harmless.
- */
-export async function applyRecordChanges(
-  spreadsheetId: string,
-  token: string,
-  type: RecordType,
-  items: PendingSyncItem[],
-): Promise<void> {
-  const tab = RECORD_TABS[type];
-  const res = await sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/${tab}!A1:S`, token);
-  const rows: string[][] = res.values || [];
-
-  const updates: { range: string; values: Cell[][] }[] = [];
+/** What has to be written for the queued changes, given the rows of the tab. Indexes count from 0. */
+export function planRecordChanges(type: RecordType, rows: string[][], items: PendingSyncItem[]) {
+  const updates: { index: number; cells: Cell[] }[] = [];
   const additions: Cell[][] = [];
   const deletions = new Set<number>();
 
@@ -611,19 +597,40 @@ export async function applyRecordChanges(
     if (index < 0) {
       additions.push(cells);
     } else {
-      const lastCol = String.fromCharCode(64 + cells.length);
       updates.push({
-        range: `${tab}!A${index + 1}:${lastCol}${index + 1}`,
+        index,
         // A new weigh-in at an existing time only replaces what was measured (null = keep).
-        values: [type === 'body' && !op ? cells.map((c) => (c === '' ? null : c)) : cells],
+        cells: type === 'body' && !op ? cells.map((c) => (c === '' ? null : c)) : cells,
       });
     }
   }
+  return { updates, additions, deletions: [...deletions] };
+}
+
+/**
+ * Write queued additions, edits and deletes of one record type. Rows are looked up right before
+ * writing, and records already present are updated in place, so repeating a call is harmless.
+ */
+export async function applyRecordChanges(
+  spreadsheetId: string,
+  token: string,
+  type: RecordType,
+  items: PendingSyncItem[],
+): Promise<void> {
+  const tab = RECORD_TABS[type];
+  const res = await sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values/${tab}!A1:S`, token);
+  const { updates, additions, deletions } = planRecordChanges(type, res.values || [], items);
 
   if (updates.length > 0) {
     await sheetsFetch(`${SHEETS_BASE}/${spreadsheetId}/values:batchUpdate`, token, {
       method: 'POST',
-      body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data: updates }),
+      body: JSON.stringify({
+        valueInputOption: 'USER_ENTERED',
+        data: updates.map(({ index, cells }) => ({
+          range: `${tab}!A${index + 1}:${String.fromCharCode(64 + cells.length)}${index + 1}`,
+          values: [cells],
+        })),
+      }),
     });
   }
   if (additions.length > 0) {
@@ -634,7 +641,7 @@ export async function applyRecordChanges(
       { method: 'POST', body: JSON.stringify({ values: additions }) },
     );
   }
-  if (deletions.size > 0) {
+  if (deletions.length > 0) {
     const meta = await sheetsFetch(
       `${SHEETS_BASE}/${spreadsheetId}?fields=sheets.properties(title,sheetId)`,
       token,
@@ -644,7 +651,7 @@ export async function applyRecordChanges(
     );
     if (!sheet) throw new Error(`找不到「${tab}」分頁`);
     // Bottom up, so earlier deletions do not shift the rows still to be deleted.
-    const requests = [...deletions]
+    const requests = deletions
       .sort((a, b) => b - a)
       .map((index) => ({
         deleteDimension: {
@@ -663,11 +670,28 @@ export async function applyRecordChanges(
   }
 }
 
-/** Each row carries the day's running total; `tap` is missing for day totals from older versions. */
+/** One drink. Each row carries the day's running total; older versions wrote only that. */
+export interface WaterRow {
+  date: string;
+  totalMl: number;
+  notes?: string;
+  tap?: WaterTap;
+}
+
+export const waterCells = ({ date, totalMl, notes, tap }: WaterRow): Cell[] => [
+  date,
+  totalMl,
+  notes ?? '',
+  tap?.id ?? '',
+  tap?.time ?? '',
+  tap?.deltaMl ?? '',
+  tap?.undoOf ?? '',
+];
+
 export async function appendWaterRows(
   spreadsheetId: string,
   token: string,
-  rows: { date: string; totalMl: number; notes?: string; tap?: WaterTap }[],
+  rows: WaterRow[],
 ): Promise<void> {
   // Sheets created by older versions only have the first three headers.
   await sheetsFetch(
@@ -678,19 +702,19 @@ export async function appendWaterRows(
   await sheetsFetch(
     `${SHEETS_BASE}/${spreadsheetId}/values/Water_Log!A:G:append?valueInputOption=USER_ENTERED`,
     token,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        values: rows.map(({ date, totalMl, notes, tap }) => [
-          date,
-          totalMl,
-          notes ?? '',
-          tap?.id ?? '',
-          tap?.time ?? '',
-          tap?.deltaMl ?? '',
-          tap?.undoOf ?? '',
-        ]),
-      }),
-    },
+    { method: 'POST', body: JSON.stringify({ values: rows.map(waterCells) }) },
   );
 }
+
+/** Reads and writes the sheet: with a Google sign-in, or through the user's own script. */
+export interface SheetAccess {
+  pull: () => Promise<SheetData>;
+  applyChanges: (type: RecordType, items: PendingSyncItem[]) => Promise<void>;
+  appendWater: (rows: WaterRow[]) => Promise<void>;
+}
+
+export const googleAccess = (spreadsheetId: string, token: string): SheetAccess => ({
+  pull: () => pullAllFromGoogleSheets(spreadsheetId, token),
+  applyChanges: (type, items) => applyRecordChanges(spreadsheetId, token, type, items),
+  appendWater: (rows) => appendWaterRows(spreadsheetId, token, rows),
+});
