@@ -6,7 +6,7 @@
 
 - **介面改版實作中：** 使用者選定**合併版**，也同意開始做進正式 app。分三階段，每一階段都先給使用者看過才能合併到 `main`。
   1. **主畫面：** 使用者 2026-12-30 同意上線，已合併到 `main`。做法見「第六批」。
-  2. **重訓與超級組：** 已寫好，在 `claude/amazing-einstein-ppr4r9`，等使用者試用後才能合併。做法見「第七批」。
+  2. **重訓與超級組：** 使用者 2026-12-30 同意上線，已合併到 `main`。做法見「第七批」。
   3. **大字的進階數據：** 還沒開始，規格在同一份檔案的「共用：進階數據」。
 - **給 Antigravity：** 請不要同時改 `src/App.tsx`、`src/pages/TodayPage.tsx`、`src/pages/StrengthPage.tsx`、`src/components/record/` 和 `src/components/workout/`，會跟進行中的改版衝突。對超級組和進階數據有意見，請寫在 `DESIGN_DISCUSSION.md`。
 - 已修好 7 個會弄丟或記錯資料的問題（commit `684f876`），已合併到 `main`。
