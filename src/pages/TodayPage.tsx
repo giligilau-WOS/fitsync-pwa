@@ -11,6 +11,7 @@ import {
 } from '../types/fitness';
 import { bodyKey } from '../services/pendingMerge';
 import { loadRestEndsAt, loadWorkoutDraft } from '../services/localStore';
+import { groupSets, setText, shortName } from '../utils/workout';
 import {
   localDateString,
   localTimeString,
@@ -54,7 +55,9 @@ interface TodayPageProps {
   onSync: () => void;
   onOpenSettings: () => void;
   onOpenData: () => void;
-  onOpenWorkout: () => void;
+  /** Opens the workout screen for that day. */
+  onOpenWorkout: (date: string) => void;
+  onOpenWorkoutHistory: () => void;
   onAddWater: (date: string, time: string, ml: number) => void;
   onEditWater: (tap: WaterTap, time: string, ml: number) => void;
   onDeleteWater: (tap: WaterTap) => void;
@@ -167,7 +170,7 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
     const { action } = hint;
     if (action.go === 'today') goDay(today);
     else if (action.go === 'data') props.onOpenData();
-    else if (action.go === 'workout') onOpenWorkout();
+    else if (action.go === 'workout') onOpenWorkout(date);
     else if (action.go === 'meal') setSheet({ kind: 'meal', meal: action.meal });
     else setSheet({ kind: action.go });
   };
@@ -316,19 +319,27 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
         );
       }
       case 'strength': {
-        const names = [...new Set(item.sets.map((s) => s.exerciseName))];
         return (
           <>
-            {names.map((name) => (
-              <p key={name} className="mb-1 text-mute">
-                {name}　{item.sets.filter((s) => s.exerciseName === name).length} 組
-              </p>
+            {groupSets(item.sets).map((block) => (
+              <div
+                key={block[0].sets[0].id}
+                className={`mb-1.5 ${block.length > 1 ? 'rounded-2xl bg-pair px-3 py-2' : ''}`}
+              >
+                {block.length > 1 && <b className="text-sm text-onPair">超級組</b>}
+                {block.map((x) => (
+                  <p key={x.exerciseId}>
+                    <b>{shortName(x.exerciseName)}</b>{' '}
+                    <span className="text-mute">{x.sets.map((s) => setText(s, s)).join('、')}</span>
+                  </p>
+                ))}
+              </div>
             ))}
             <button
-              onClick={onOpenWorkout}
+              onClick={props.onOpenWorkoutHistory}
               className="min-h-[44px] rounded-2xl bg-elevated px-3.5 font-bold"
             >
-              到重訓修改
+              到重訓紀錄修改
             </button>
           </>
         );
@@ -445,7 +456,7 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
         )}
       </div>
 
-      {draft && <WorkoutBar onOpen={onOpenWorkout} />}
+      {draft && <WorkoutBar onOpen={() => onOpenWorkout(today)} />}
 
       <div className="safe-pb grid shrink-0 grid-cols-[1.5fr_1fr_1fr_1fr] gap-1.5 border-t border-borderSubtle px-3 pt-2">
         <DockButton
@@ -514,7 +525,7 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
           workoutInProgress={draft !== null}
           editing={sheet.editing}
           onSave={(input) => saveMove(input, sheet.editing)}
-          onOpenWorkout={onOpenWorkout}
+          onOpenWorkout={() => onOpenWorkout(date)}
           onClose={closeSheet}
         />
       )}
@@ -694,7 +705,7 @@ const WorkoutBar: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
   return (
     <button
       onClick={onOpen}
-      className="mx-3 mb-2 flex min-h-[44px] shrink-0 items-center justify-between rounded-2xl bg-strength/20 px-4 text-[15px] font-bold"
+      className="mx-3 mb-2 flex min-h-[44px] shrink-0 items-center justify-between rounded-2xl bg-pairOn px-4 text-[15px] font-bold"
     >
       <span>重訓還沒結束</span>
       <span className="tabular-nums">

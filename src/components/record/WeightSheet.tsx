@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { BodyMetricEntry, latestMeasured, normalizeTime } from '../../types/fitness';
 import { localTimeString } from '../../utils/localDate';
 import { Field, FieldError, INPUT_CLASS, Sheet, readNumber } from '../Sheet';
+import { StepButton } from '../Stepper';
 
 export interface WeightInput {
   time: string;
@@ -10,50 +11,6 @@ export interface WeightInput {
   bodyFatPct: number;
   skeletalMuscleKg: number;
 }
-
-/** Steps once per tap and keeps going while held. */
-const StepButton: React.FC<{ label: string; onStep: () => void; children: string }> = ({
-  label,
-  onStep,
-  children,
-}) => {
-  const step = useRef(onStep);
-  step.current = onStep;
-  const timer = useRef(0);
-  const repeated = useRef(false);
-  const stop = () => window.clearTimeout(timer.current);
-  useEffect(() => stop, []);
-
-  const start = () => {
-    repeated.current = false;
-    const repeat = () => {
-      repeated.current = true;
-      step.current();
-      timer.current = window.setTimeout(repeat, 80);
-    };
-    stop();
-    timer.current = window.setTimeout(repeat, 450);
-  };
-
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      onPointerDown={start}
-      onPointerUp={stop}
-      onPointerLeave={stop}
-      onPointerCancel={stop}
-      onContextMenu={(e) => e.preventDefault()}
-      onClick={() => {
-        if (!repeated.current) onStep();
-        repeated.current = false;
-      }}
-      className="h-14 w-[60px] shrink-0 select-none rounded-[14px] bg-canvas text-[26px] font-bold active:opacity-60"
-    >
-      {children}
-    </button>
-  );
-};
 
 export const WeightSheet: React.FC<{
   isToday: boolean;

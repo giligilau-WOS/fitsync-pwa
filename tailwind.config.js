@@ -19,6 +19,11 @@ export default {
         strength: token('strength'),
         cardio: token('cardio'),
         alert: token('alert'),
+        // Supersets and the rest between sets.
+        pair: token('pair'),
+        pairOn: token('pair-on'),
+        onPair: token('on-pair'),
+        rest: token('rest'),
         // One colour per kind of record. White icons and text sit on these in both themes.
         weight: '#17733f',
         meal: '#b4480a',

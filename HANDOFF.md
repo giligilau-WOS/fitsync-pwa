@@ -6,9 +6,9 @@
 
 - **介面改版實作中：** 使用者選定**合併版**，也同意開始做進正式 app。分三階段，每一階段都先給使用者看過才能合併到 `main`。
   1. **主畫面：** 使用者 2026-12-30 同意上線，已合併到 `main`。做法見「第六批」。
-  2. **重訓與超級組：** 還沒開始，規格在 `docs/design/DESIGN_DISCUSSION.md` 的「共用：重訓與超級組」。
+  2. **重訓與超級組：** 已寫好，在 `claude/amazing-einstein-ppr4r9`，等使用者試用後才能合併。做法見「第七批」。
   3. **大字的進階數據：** 還沒開始，規格在同一份檔案的「共用：進階數據」。
-- **給 Antigravity：** 請不要同時改 `src/App.tsx`、`src/pages/TodayPage.tsx` 和 `src/components/record/`，會跟進行中的改版衝突。對超級組和進階數據有意見，請寫在 `DESIGN_DISCUSSION.md`。
+- **給 Antigravity：** 請不要同時改 `src/App.tsx`、`src/pages/TodayPage.tsx`、`src/pages/StrengthPage.tsx`、`src/components/record/` 和 `src/components/workout/`，會跟進行中的改版衝突。對超級組和進階數據有意見，請寫在 `DESIGN_DISCUSSION.md`。
 - 已修好 7 個會弄丟或記錯資料的問題（commit `684f876`），已合併到 `main`。
 - 推到 `main` 會由 `.github/workflows/deploy.yml` 自動部署到 GitHub Pages。這個流程只建置、不跑測試，推之前請自己跑。
 - 測試全部通過，也用模擬 iPhone 瀏覽器（台灣時區）走過主要操作。
@@ -26,7 +26,7 @@ npm ci && npm test && npm run build
 | 2 | 飲食頁停在最近有紀錄的那天，喝水記到過去 | 預設今天，手動選了才停在其他日期 | `src/pages/DietPage.tsx` |
 | 3 | 按「更新資料」後，未上傳的紀錄從畫面消失 | 拉取後把待上傳紀錄疊回去；CSV 匯入也會排入待上傳 | `src/services/pendingMerge.ts`、`src/App.tsx` |
 | 4 | 上傳失敗後重試會重複寫入；上傳會把剛改的設定改回舊值 | 寫入成功就移出清單，上傳前先略過試算表已有的紀錄；設定從 localStorage 重讀 | `src/App.tsx`、`src/components/SettingsModal.tsx` |
-| 5 | 重訓記到一半切換分頁，內容不見 | 草稿存在 localStorage，重新整理也保留 | `src/pages/WorkoutPage.tsx`、`src/services/localStore.ts` |
+| 5 | 重訓記到一半切換分頁，內容不見 | 草稿存在 localStorage，重新整理也保留 | `src/pages/StrengthPage.tsx`、`src/services/localStore.ts` |
 | 6 | 「清空本機紀錄」沒有確認 | 先確認，並提醒未上傳的筆數 | `src/components/SettingsModal.tsx` |
 | 7 | 手動輸入體重時，其他數值抄上一筆 | 沒填就留空；BMI、脂肪重等只由當次輸入推算 | `src/pages/ScaleAndScanPage.tsx`、`src/types/fitness.ts` |
 
@@ -80,7 +80,7 @@ npm ci && npm test && npm run build
 ## 第六批：新主畫面（介面改版第一階段）
 
 - **畫面結構（`src/App.tsx`）：** 上方切換「每日紀錄｜進階數據」。左側選單和底部五個分頁已拿掉，`DashboardPage` 由 `TodayPage` 取代。
-- **過渡做法：** 進階數據裡暫時放「分析、體重、飲食、運動」四個舊頁面，功能都還在，第二、三階段再換掉。
+- **過渡做法：** 進階數據裡暫時放「分析、體重、飲食、運動」四個舊頁面，功能都還在，第三階段再換掉。
 - **主畫面（`src/pages/TodayPage.tsx`）：** 依時間排的紀錄、三個還差多少的數字、一行提示、底部四個按鈕。計算都在 `src/utils/today.ts`，是純函式，有測試。
 - **記錄視窗（`src/components/record/`）：** 體重、餐點、喝水、運動各一個，共用 `Sheet.tsx`。
 - **復原：** 新增、修改、刪除後都能復原 8 秒。還原已刪除的紀錄用 `enqueueRestore()`。
@@ -91,10 +91,25 @@ npm ci && npm test && npm run build
 - **字級：** 內文至少 16 px，輔助文字至少 13 px，按鈕至少 44 px。舊頁面只放大了字，按鈕還沒全部調整。
 - **空白的餐別：** 從試算表讀到沒有餐別的餐點時，用時間推算（`mealTypeAt()`）。
 
+## 第七批：重訓與超級組（介面改版第二階段）
+
+- **使用者的要求：** 開始超級組時，自己選要哪兩個動作。所以入口是「做超級組」，挑兩個動作就開始，不必先排課表。任何兩個動作都能配，相反肌群只是排在前面的建議。
+- **畫面（`src/pages/StrengthPage.tsx`）：** 開始、課表、訓練中、結束四個畫面。挑動作在 `src/components/workout/ExercisePicker.tsx`。
+- **規則（`src/utils/workout.ts`）：** 純函式，有測試。一份訓練由 `WorkoutBlock` 組成，一個 block 有一個動作，或兩個交替做的動作。
+  - 做完第一個動作不休息，兩個都做完才倒數。
+  - 中途換動作時，做過的組數留在原本的動作，剩下的輪數用新動作接著做。
+- **紀錄：** 沿用 `Strength_Log`，沒有新增欄位。同一次訓練、`notes` 有同樣的 `超級組A`（或 B、C…）就是一對。只做了其中一個動作時不標記。
+- **草稿：** `loadWorkoutDraft()` 用 `readDraft()` 讀取，舊版做到一半的草稿也能接著做。每做一組就存，不要改成最後才存。
+- **編號：** 每次儲存都產生新的 `id`，`session_id` 則固定是開始時間。這樣「復原後再存一次」不會和正在刪除的舊列撞號。
+- **過去的日期：** 在主畫面切到前幾天再按重訓，會記在那一天，而且不倒數。
+- **相反肌群：** `src/data/exercises.ts` 的 `MOVEMENTS` 依動作方向分類，不是只看肌群。新增內建動作時要一起加進去。
+- **彈出視窗：** `Sheet` 和 `ExercisePicker` 用 `createPortal` 放在頁面最外層，否則「復原」提示會蓋住按鈕。
+- 進階數據的「運動」分頁只留歷史紀錄和有氧表單。
+
 ## 還沒修的項目
 
 - [ ] 修改與刪除只用模擬的 Google 回應測過，還沒有寫入真實試算表。
-- [ ] 新主畫面還沒在真的 iPhone 上測過，只用模擬手機尺寸的瀏覽器看過。
+- [ ] 新主畫面和重訓畫面還沒在真的 iPhone 上測過，只用模擬手機尺寸的瀏覽器看過。
 - [ ] Google 登入在重新打開 app 後不會保留，要按一次按鈕登入才會上傳。
 - [ ] `CrossAnalysisPage` 的體重線被壓得太平，而且沒量體重的運動日不會出現在圖上，第三階段一起修。
 - [ ] 部署流程不會自動跑測試，推上 `main` 前要自己跑 `npx vitest run`。

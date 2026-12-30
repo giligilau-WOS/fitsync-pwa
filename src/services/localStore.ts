@@ -1,6 +1,5 @@
 import {
   AppSettings,
-  BandLevel,
   BodyMetricEntry,
   CardioEntry,
   DietEntry,
@@ -10,12 +9,12 @@ import {
   RecordType,
   StrengthSetEntry,
   WaterEntry,
-  WorkoutScene,
   WorkoutTemplate,
   parseOkokRow,
 } from '../types/fitness';
 import { SheetData, entryKey, foldChange, settleQueue } from './pendingMerge';
 import { DEFAULT_TEMPLATES, PRESET_EXERCISES } from '../data/exercises';
+import { WorkoutDraft, readDraft } from '../utils/workout';
 
 const KEYS = {
   body: 'fitsync_body_v1',
@@ -28,6 +27,7 @@ const KEYS = {
   settings: 'fitsync_settings_v1',
   pending: 'fitsync_pending_sync_v1',
   workoutDraft: 'fitsync_workout_draft_v1',
+  restSec: 'fitsync_rest_sec_v1',
   restEndsAt: 'fitsync_rest_ends_at_v1',
 };
 
@@ -279,6 +279,15 @@ export function saveRestEndsAt(endsAt: number): void {
   writeJson(KEYS.restEndsAt, endsAt);
 }
 
+/** Rest between rounds chosen last time, in seconds. */
+export function loadRestSec(): number {
+  return readJson<number>(KEYS.restSec, 90);
+}
+
+export function saveRestSec(seconds: number): void {
+  writeJson(KEYS.restSec, seconds);
+}
+
 export function removePendingSync(ids: string[]): PendingSyncItem[] {
   const drop = new Set(ids);
   const next = loadPendingSync().filter((item) => !drop.has(item.id));
@@ -286,24 +295,8 @@ export function removePendingSync(ids: string[]): PendingSyncItem[] {
   return next;
 }
 
-export interface DraftSet {
-  id: string;
-  weightKg: number;
-  bandLevel: BandLevel;
-  reps: number;
-  completed: boolean;
-}
-
-/** Unsaved workout, kept so switching tabs or reloading does not lose it. */
-export interface WorkoutDraft {
-  date: string;
-  scene: WorkoutScene;
-  exercises: ExerciseDefinition[];
-  sets: Record<string, DraftSet[]>;
-}
-
 export function loadWorkoutDraft(): WorkoutDraft | null {
-  return readJson<WorkoutDraft | null>(KEYS.workoutDraft, null);
+  return readDraft(readJson<unknown>(KEYS.workoutDraft, null));
 }
 
 export function saveWorkoutDraft(draft: WorkoutDraft | null): void {

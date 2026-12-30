@@ -38,6 +38,7 @@ import {
   saveDietEntries,
   saveSettings,
   saveStrengthSets,
+  saveWorkoutDraft,
   saveWaterEntries,
   setUploading,
   settlePendingSync,
@@ -67,6 +68,10 @@ import { Toast, ToastMessage } from './components/Toast';
 import { applyTheme } from './utils/theme';
 import { SyncStatus, TodayPage } from './pages/TodayPage';
 import { WorkoutPage } from './pages/WorkoutPage';
+import { StrengthPage } from './pages/StrengthPage';
+import { WorkoutDraft } from './utils/workout';
+import { restedMusclesText } from './utils/today';
+import { localDateString } from './utils/localDate';
 import { ScaleAndScanPage } from './pages/ScaleAndScanPage';
 import { DietPage } from './pages/DietPage';
 import { CrossAnalysisPage } from './pages/CrossAnalysisPage';
@@ -115,6 +120,9 @@ export function App() {
   const [templates] = useState<WorkoutTemplate[]>(() => loadTemplates());
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [pendingSync, setPendingSync] = useState<PendingSyncItem[]>(() => loadPendingSync());
+  /** Day the workout screen was opened for; null = today. */
+  const [workoutDate, setWorkoutDate] = useState<string | null>(null);
+  const [workoutKey, setWorkoutKey] = useState(0);
   const [resetCount, setResetCount] = useState(0);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -560,6 +568,17 @@ export function App() {
     setResetCount((n) => n + 1);
   };
 
+  const openWorkout = (date: string) => {
+    setWorkoutDate(date === localDateString() ? null : date);
+    openView('workout');
+  };
+  /** Brings back a workout that was just saved or thrown away. */
+  const reopenWorkout = (draft: WorkoutDraft) => {
+    saveWorkoutDraft(draft);
+    setWorkoutKey((n) => n + 1);
+    openWorkout(draft.date);
+  };
+
   const latestWeightKg =
     bodyMetrics.length > 0
       ? [...bodyMetrics].sort((a, b) => b.date.localeCompare(a.date))[0].weightKg
@@ -592,27 +611,35 @@ export function App() {
     error: syncError,
   };
 
-  const workoutPage = (
-    <WorkoutPage
-      key={resetCount}
-      exercises={exercises}
-      templates={templates}
-      strengthSets={strengthSets}
-      initialSubMode="strength"
-      onAddStrengthSets={handleAddStrengthSets}
-      cardioEntries={cardioEntries}
-      onAddCardio={handleAddCardio}
-      onChangeCardio={(before, after) => changeRecord('cardio', setCardioEntries, before, after)}
-      onChangeStrength={(before, after) => changeRecord('strength', setStrengthSets, before, after)}
-      onAddCustomExercise={handleAddCustomExercise}
-    />
-  );
-
   return (
     <>
       <div className="status-bar" />
 
+      {view === 'workout' && (
+        <StrengthPage
+          key={`${resetCount} ${workoutKey}`}
+          date={workoutDate ?? localDateString()}
+          isToday={workoutDate === null}
+          exercises={exercises}
+          templates={templates}
+          strengthSets={strengthSets}
+          restedMuscles={restedMusclesText(strengthSets, cardioEntries, localDateString())}
+          onBack={() => openView('day')}
+          onSave={(sets, draft) => {
+            handleAddStrengthSets(sets);
+            openView('day');
+            notify(`記好了：重訓 ${sets.length} 組`, () => {
+              for (const s of sets) changeRecord('strength', setStrengthSets, s, null);
+              reopenWorkout(draft);
+            });
+          }}
+          onDiscard={(draft) => notify('這次重訓沒有存', () => reopenWorkout(draft))}
+          onAddCustomExercise={handleAddCustomExercise}
+        />
+      )}
+
       {/* The daily page fills the screen and only its timeline scrolls; the others scroll as a page. */}
+      {view !== 'workout' && (
       <div
         className={
           view === 'day'
@@ -627,19 +654,7 @@ export function App() {
               : 'safe-pt sticky top-0 z-30 border-b border-borderSubtle bg-canvas'
           }
         >
-          {view === 'workout' ? (
-            <div className="mx-auto flex max-w-4xl items-center gap-1 px-2 pb-1">
-              <button
-                onClick={() => openView('day')}
-                className="flex min-h-[48px] items-center gap-1 rounded-[14px] pl-1 pr-3 text-[17px] font-bold"
-              >
-                <ChevronLeft className="h-6 w-6" />
-                每日紀錄
-              </button>
-              <h1 className="ml-auto pr-3 text-lg font-extrabold">運動</h1>
-            </div>
-          ) : (
-            <div className={view === 'data' ? 'mx-auto max-w-4xl px-4 pb-2.5 pt-1' : ''}>
+          <div className={view === 'data' ? 'mx-auto max-w-4xl px-4 pb-2.5 pt-1' : ''}>
               <div className="flex items-center gap-1.5">
                 <Segments
                   label="頁面"
@@ -672,7 +687,6 @@ export function App() {
                 </div>
               )}
             </div>
-          )}
         </header>
 
         {view === 'day' && (
@@ -684,7 +698,11 @@ export function App() {
             onSync={handleSyncNow}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenData={() => openView('data')}
-            onOpenWorkout={() => openView('workout')}
+            onOpenWorkout={openWorkout}
+            onOpenWorkoutHistory={() => {
+              setDataTab('move');
+              openView('data');
+            }}
             onAddWater={(date, time, ml) => {
               const tap = handleAddWater(date, time, ml);
               if (tap) notify(`記好了：${waterName(tap)}`, () => handleRemoveWater(tap));
@@ -712,7 +730,21 @@ export function App() {
 
         {view !== 'day' && (
           <main className="mx-auto max-w-4xl px-4 pb-10 pt-4">
-            {(view === 'workout' || dataTab === 'move') && workoutPage}
+            {dataTab === 'move' && (
+              <WorkoutPage
+                key={resetCount}
+                strengthSets={strengthSets}
+                onOpenWorkout={() => openWorkout(localDateString())}
+                onChangeStrength={(before, after) =>
+                  changeRecord('strength', setStrengthSets, before, after)
+                }
+                cardioEntries={cardioEntries}
+                onAddCardio={handleAddCardio}
+                onChangeCardio={(before, after) =>
+                  changeRecord('cardio', setCardioEntries, before, after)
+                }
+              />
+            )}
 
             {view === 'data' && dataTab === 'diet' && (
               <DietPage
@@ -759,8 +791,13 @@ export function App() {
           </main>
         )}
       </div>
+      )}
 
-      <Toast message={toast} onClose={() => setToast(null)} aboveDock={view === 'day'} />
+      <Toast
+        message={toast}
+        onClose={() => setToast(null)}
+        place={view === 'day' ? 'aboveDock' : view === 'workout' ? 'top' : 'bottom'}
+      />
       <UpdateBanner />
 
       <SettingsModal

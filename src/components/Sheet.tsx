@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 /** Visible part of the screen. On iPhone the keyboard covers the page instead of resizing it. */
 function useVisibleArea(): React.CSSProperties {
@@ -39,7 +40,8 @@ export const Sheet: React.FC<SheetProps> = ({ title, onClose, action, children }
     return () => opener?.focus?.({ preventScroll: true });
   }, []);
 
-  return (
+  // Outside the page: inside it, the message at the bottom would lie over the buttons.
+  return createPortal(
     <div
       className="fixed inset-x-0 z-50 flex items-end justify-center bg-black/50"
       style={area}
@@ -77,7 +79,8 @@ export const Sheet: React.FC<SheetProps> = ({ title, onClose, action, children }
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

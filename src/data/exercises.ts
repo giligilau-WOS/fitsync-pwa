@@ -566,3 +566,62 @@ export const DEFAULT_TEMPLATES: WorkoutTemplate[] = [
     description: '結合自由重量與機械式，強化上半身推拉平衡。',
   },
 ];
+
+/** What a movement does. Muscle groups alone cannot tell: biceps and triceps are both 手臂. */
+type Movement =
+  | 'pushForward' | 'pullBack' | 'pushUp' | 'pullDown'
+  | 'kneeExtend' | 'hipExtend' | 'curl' | 'armExtend' | 'abs' | 'lowerBack';
+
+const MOVEMENTS: Record<Movement, string[]> = {
+  pushForward: [
+    'bw_pushup', 'bw_knee_pushup', 'bw_wide_pushup', 'band_chest_press', 'band_chest_fly',
+    'mac_chest_press', 'mac_pec_deck', 'fw_db_bench', 'fw_db_incline_press',
+  ],
+  pullBack: [
+    'bw_australian_row', 'band_row', 'mac_seated_row', 'fw_db_row', 'band_face_pull',
+    'mac_cable_face_pull',
+  ],
+  pushUp: [
+    'bw_pike_pushup', 'band_shoulder_press', 'band_lateral_raise', 'mac_shoulder_press',
+    'fw_db_shoulder_press', 'fw_db_lateral_raise',
+  ],
+  pullDown: ['band_lat_pulldown', 'mac_lat_pulldown'],
+  kneeExtend: [
+    'bw_squat', 'bw_lunge', 'bw_bulgarian_squat', 'band_squat', 'mac_leg_press',
+    'mac_leg_extension', 'fw_goblet_squat',
+  ],
+  hipExtend: ['bw_glute_bridge', 'bw_single_glute_bridge', 'band_rdl', 'mac_leg_curl', 'fw_rdl'],
+  curl: ['band_bicep_curl', 'mac_cable_curl', 'fw_hammer_curl'],
+  armExtend: ['bw_diamond_pushup', 'band_tricep_pushdown', 'mac_tricep_pushdown'],
+  abs: ['bw_plank', 'bw_dead_bug', 'bw_crunch', 'bw_russian_twist', 'mac_ab_crunch'],
+  lowerBack: ['bw_superman'],
+};
+
+const OPPOSITES: [Movement, Movement][] = [
+  ['pushForward', 'pullBack'],
+  ['pushUp', 'pullDown'],
+  ['kneeExtend', 'hipExtend'],
+  ['curl', 'armExtend'],
+  ['abs', 'lowerBack'],
+];
+
+const movementOf = new Map(
+  (Object.entries(MOVEMENTS) as [Movement, string[]][]).flatMap(([movement, ids]) =>
+    ids.map((id) => [id, movement] as const),
+  ),
+);
+
+/** Whether two exercises train opposite muscles, so one rests while the other works. */
+export function isOpposite(a: ExerciseDefinition, b: ExerciseDefinition): boolean {
+  const [x, y] = [movementOf.get(a.id), movementOf.get(b.id)];
+  if (x && y) return OPPOSITES.some((pair) => x !== y && pair.includes(x) && pair.includes(y));
+  // Exercises the user added only have a muscle group; chest and back is the one clear pair.
+  const muscles = [a.primaryMuscle, b.primaryMuscle];
+  return muscles.includes('胸') && muscles.includes('背');
+}
+
+/** Whether one exercise can stand in for another, for example when a machine is taken. */
+export function isSimilar(a: ExerciseDefinition, b: ExerciseDefinition): boolean {
+  const [x, y] = [movementOf.get(a.id), movementOf.get(b.id)];
+  return x && y ? x === y : a.primaryMuscle === b.primaryMuscle;
+}

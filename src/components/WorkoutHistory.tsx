@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { CardioEntry, StrengthSetEntry, calculateEstimated1RM } from '../types/fitness';
+import { pairTag, shortName } from '../utils/workout';
 
 const PAGE = 5;
 const ICON_BUTTON =
@@ -113,7 +114,12 @@ const SetRow: React.FC<{
   return (
     <li className="flex items-center text-base">
       <span className="min-w-0 flex-1 truncate text-slate-300">
-        {set.exerciseName} 第 {set.setNumber} 組
+        {pairTag(set.notes) && (
+          <span className="mr-1.5 rounded-md bg-pair px-1.5 py-0.5 text-[13px] font-bold text-onPair">
+            超級組{pairTag(set.notes)}
+          </span>
+        )}
+        {shortName(set.exerciseName)} 第 {set.setNumber} 組
       </span>
       <span className="font-semibold text-slate-100">
         {set.weightKg > 0 ? `${set.weightKg} kg × ` : ''}
