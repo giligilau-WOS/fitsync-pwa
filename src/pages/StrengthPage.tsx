@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Link2, X } from 'lucide-react';
 import {
   ALL_MUSCLES,
-  BAND_LEVELS,
   ExerciseDefinition,
   StrengthSetEntry,
   WorkoutTemplate,
@@ -19,11 +18,11 @@ import {
   saveWorkoutDraft,
 } from '../services/localStore';
 import { ExercisePicker, PickFor, Place, RestChoice, Rounds } from '../components/workout/ExercisePicker';
-import { Stepper } from '../components/Stepper';
+import { SetSteppers } from '../components/workout/SetSteppers';
+import { monthDay } from '../utils/localDate';
 import {
   PastWorkout,
   Position,
-  SetValues,
   WorkoutBlock,
   WorkoutDraft,
   WorkoutItem,
@@ -75,7 +74,6 @@ interface StrengthPageProps {
 
 type Screen = 'plan' | 'lift' | 'end';
 
-const monthDay = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
@@ -900,49 +898,6 @@ const NavButton: React.FC<{
 );
 
 /** Weight or band, and repetitions or seconds. */
-const SetSteppers: React.FC<{
-  ex: ExerciseDefinition;
-  values: SetValues;
-  onChange: (values: Partial<SetValues>) => void;
-}> = ({ ex, values, onChange }) => (
-  <>
-    {usesWeight(ex) && (
-      <Stepper
-        label="重量"
-        unit="公斤"
-        step={2.5}
-        min={0}
-        value={values.weightKg}
-        onChange={(weightKg) => onChange({ weightKg })}
-      />
-    )}
-    {ex.equipmentType === '彈力帶' && (
-      <div role="group" aria-label="彈力帶阻力" className="grid grid-cols-5 gap-1.5">
-        {BAND_LEVELS.map((level) => (
-          <button
-            key={level}
-            aria-pressed={values.bandLevel === level}
-            onClick={() => onChange({ bandLevel: level })}
-            className={`min-h-[52px] rounded-2xl font-bold ${
-              values.bandLevel === level ? 'bg-ink text-canvas' : 'bg-elevated'
-            }`}
-          >
-            {level}
-          </button>
-        ))}
-      </div>
-    )}
-    <Stepper
-      label={ex.isTimeBased ? '秒數' : '次數'}
-      unit={ex.isTimeBased ? '秒' : '下'}
-      step={ex.isTimeBased ? 5 : 1}
-      min={1}
-      value={values.reps}
-      onChange={(reps) => onChange({ reps: Math.round(reps) })}
-    />
-  </>
-);
-
 /** Seconds left until `endsAt`. Based on the clock, so locking the phone does not stop it. */
 function useCountdown(endsAt: number): number {
   const [, tick] = useState(0);

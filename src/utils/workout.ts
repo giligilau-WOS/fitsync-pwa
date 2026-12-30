@@ -478,7 +478,7 @@ export function restSavedSec(blocks: WorkoutBlock[], restSec: number, planned = 
     .reduce((sum, b) => sum + Math.min(...b.items.map(count)) * restSec, 0);
 }
 
-export const setVolume = (ex: ExerciseDefinition, s: SetValues) =>
+export const setVolume = (ex: Pick<ExerciseDefinition, 'isTimeBased'>, s: SetValues) =>
   ex.isTimeBased ? 0 : Number((s.weightKg * s.reps).toFixed(1));
 
 /** The finished sets as records. Pairs are marked in the notes, so no new column is needed. */

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { BodyMetricEntry, latestMeasured, normalizeTime } from '../../types/fitness';
 import { localTimeString } from '../../utils/localDate';
 import { Field, FieldError, INPUT_CLASS, Sheet, readNumber } from '../Sheet';
@@ -10,6 +11,8 @@ export interface WeightInput {
   /** 0 = not measured. */
   bodyFatPct: number;
   skeletalMuscleKg: number;
+  waterPct: number;
+  bmrKcal: number;
 }
 
 export const WeightSheet: React.FC<{
@@ -28,6 +31,9 @@ export const WeightSheet: React.FC<{
   const [kg, setKg] = useState(text(editing?.weightKg ?? last?.weightKg));
   const [fat, setFat] = useState(text(editing?.bodyFatPct));
   const [muscle, setMuscle] = useState(text(editing?.skeletalMuscleKg));
+  const [water, setWater] = useState(text(editing?.waterPct));
+  const [bmr, setBmr] = useState(text(editing?.bmrKcal));
+  const [showExtras, setShowExtras] = useState(false);
   const [time, setTime] = useState(
     editing
       ? normalizeTime(editing.time)
@@ -37,7 +43,7 @@ export const WeightSheet: React.FC<{
   );
   const [error, setError] = useState<string | null>(null);
 
-  const lastValue = (key: 'bodyFatPct' | 'skeletalMuscleKg') => {
+  const lastValue = (key: 'bodyFatPct' | 'skeletalMuscleKg' | 'waterPct' | 'bmrKcal') => {
     const entry = latestMeasured(history, key);
     return !editing && entry ? `上次 ${entry[key]}` : '選填';
   };
@@ -54,16 +60,29 @@ export const WeightSheet: React.FC<{
     const weightKg = readNumber(kg);
     const bodyFatPct = readNumber(fat) ?? 0;
     const skeletalMuscleKg = readNumber(muscle) ?? 0;
+    const waterPct = readNumber(water) ?? 0;
+    const bmrKcal = readNumber(bmr) ?? 0;
     if (weightKg === null || weightKg < 20 || weightKg > 300) {
       setError('體重請填 20 到 300 之間的數字。');
     } else if (bodyFatPct < 0 || bodyFatPct > 75) {
       setError('體脂率請填 0 到 75 之間的數字。');
     } else if (skeletalMuscleKg < 0 || skeletalMuscleKg >= weightKg) {
       setError('骨骼肌的公斤數要比體重小。');
+    } else if (waterPct < 0 || waterPct > 90) {
+      setError('水分比例請填 0 到 90 之間的數字。');
+    } else if (bmrKcal !== 0 && (bmrKcal < 500 || bmrKcal > 5000)) {
+      setError('基礎代謝請填 500 到 5,000 大卡之間。');
     } else if (takenTimes.includes(time)) {
       setError('這個時間已經有另一筆體重，請改成別的時間。');
     } else {
-      onSave({ time: time || localTimeString(), weightKg, bodyFatPct, skeletalMuscleKg });
+      onSave({
+        time: time || localTimeString(),
+        weightKg,
+        bodyFatPct,
+        skeletalMuscleKg,
+        waterPct,
+        bmrKcal,
+      });
     }
   };
 
@@ -124,6 +143,37 @@ export const WeightSheet: React.FC<{
           className={INPUT_CLASS}
         />
       </Field>
+      <button
+        type="button"
+        aria-expanded={showExtras}
+        onClick={() => setShowExtras(!showExtras)}
+        className="mt-1 flex min-h-[48px] w-full items-center justify-between font-bold"
+      >
+        水分和基礎代謝
+        <ChevronDown className={`h-5 w-5 ${showExtras ? 'rotate-180' : ''}`} />
+      </button>
+      {showExtras && (
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label="水分比例（%）">
+            <input
+              inputMode="decimal"
+              value={water}
+              placeholder={lastValue('waterPct')}
+              onChange={(e) => setWater(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </Field>
+          <Field label="基礎代謝（大卡）">
+            <input
+              inputMode="decimal"
+              value={bmr}
+              placeholder={lastValue('bmrKcal')}
+              onChange={(e) => setBmr(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </Field>
+        </div>
+      )}
       <FieldError text={error} />
     </Sheet>
   );

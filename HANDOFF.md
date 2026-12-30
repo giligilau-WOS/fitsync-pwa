@@ -7,8 +7,8 @@
 - **介面改版實作中：** 使用者選定**合併版**，也同意開始做進正式 app。分三階段，每一階段都先給使用者看過才能合併到 `main`。
   1. **主畫面：** 使用者 2026-12-30 同意上線，已合併到 `main`。做法見「第六批」。
   2. **重訓與超級組：** 使用者 2026-12-30 同意上線，已合併到 `main`。做法見「第七批」。
-  3. **大字的進階數據：** 還沒開始，規格在同一份檔案的「共用：進階數據」。
-- **給 Antigravity：** 請不要同時改 `src/App.tsx`、`src/pages/TodayPage.tsx`、`src/pages/StrengthPage.tsx`、`src/components/record/` 和 `src/components/workout/`，會跟進行中的改版衝突。對超級組和進階數據有意見，請寫在 `DESIGN_DISCUSSION.md`。
+  3. **大字的進階數據：** 已寫好並通過檢查，還沒合併到 `main`，等使用者試用後同意。做法見「第八批」。
+- **給 Antigravity：** 請不要同時改 `src/App.tsx`、`src/pages/TodayPage.tsx`、`src/pages/StrengthPage.tsx`、`src/pages/DataPage.tsx`、`src/components/record/`、`src/components/workout/` 和 `src/components/data/`，會跟進行中的改版衝突。對超級組和進階數據有意見，請寫在 `DESIGN_DISCUSSION.md`。
 - 已修好 7 個會弄丟或記錯資料的問題（commit `684f876`），已合併到 `main`。
 - 推到 `main` 會由 `.github/workflows/deploy.yml` 自動部署到 GitHub Pages。這個流程只建置、不跑測試，推之前請自己跑。
 - 測試全部通過，也用模擬 iPhone 瀏覽器（台灣時區）走過主要操作。
@@ -19,6 +19,8 @@ npm ci && npm test && npm run build
 ```
 
 ## 已修好的 7 個問題
+
+表格裡的 `DietPage.tsx`、`ScaleAndScanPage.tsx` 已在第八批拿掉，修正都保留在新的畫面裡。
 
 | # | 原本的問題 | 現在的做法 | 主要檔案 |
 |---|---|---|---|
@@ -104,14 +106,28 @@ npm ci && npm test && npm run build
 - **過去的日期：** 在主畫面切到前幾天再按重訓，會記在那一天，而且不倒數。
 - **相反肌群：** `src/data/exercises.ts` 的 `MOVEMENTS` 依動作方向分類，不是只看肌群。新增內建動作時要一起加進去。
 - **彈出視窗：** `Sheet` 和 `ExercisePicker` 用 `createPortal` 放在頁面最外層，否則「復原」提示會蓋住按鈕。
-- 進階數據的「運動」分頁只留歷史紀錄和有氧表單。
+
+## 第八批：大字的進階數據（介面改版第三階段）
+
+- **使用者的要求：** 原本的進階數據太小。字級照 `DESIGN_DISCUSSION.md` 的「共用：進階數據」。
+- **畫面（`src/pages/DataPage.tsx`）：** 重點、身體、飲食、訓練四頁。重點頁點一句結論，會跳到對應的那一項。
+- **結論（`src/utils/insights.ts`）：** 純函式，有測試。`buildInsights()` 把 `advancedMetrics.ts` 和 `crossDomainInsights.ts` 的結果寫成白話，不另外算一套。
+  - 資料不夠時回傳 `waiting`，標題寫還差幾天，畫面顯示進度條。不要顯示 `--`。
+  - 每日消耗是估計值，顯示到 10 大卡，而且「平均吃＋每天少」要剛好等於消耗。
+  - `pickAdvice()` 依序挑出「這週可以調整的一件事」：訓練太多、減太快、蛋白質不足、體重沒往下、推拉不平均、肌群太少練、進食時間太長。
+- **圖（`src/components/data/TimeChart.tsx`）：** 自己畫的 SVG，`recharts` 已移除。
+  - 一張圖只放一種單位。體重和運動量是上下兩張，日期對齊。
+  - 橫軸是每一天，沒量體重的運動日也會出現。
+  - 縱軸依資料範圍決定，不從 0 開始。
+- **修改紀錄：** 進階數據只負責看。點一筆會打開那一天的每日紀錄，在那裡修改或刪除。重訓的每一組在每日紀錄直接點（`SetSheet.tsx`）。水分和基礎代謝在體重視窗裡展開就能填。
+- **已拿掉的舊頁面：** `CrossAnalysisPage`、`ScaleAndScanPage`、`DietPage`、`WorkoutPage`、`WorkoutHistory`。原本的功能都有新位置。
+- **肌群名稱：** `calculateEffectiveSets()` 會略過 app 不認得的肌群，不再出現 NaN。
 
 ## 還沒修的項目
 
 - [ ] 修改與刪除只用模擬的 Google 回應測過，還沒有寫入真實試算表。
-- [ ] 新主畫面和重訓畫面還沒在真的 iPhone 上測過，只用模擬手機尺寸的瀏覽器看過。
+- [ ] 新主畫面、重訓畫面和進階數據還沒在真的 iPhone 上測過，只用模擬手機尺寸的瀏覽器看過。
 - [ ] Google 登入在重新打開 app 後不會保留，要按一次按鈕登入才會上傳。
-- [ ] `CrossAnalysisPage` 的體重線被壓得太平，而且沒量體重的運動日不會出現在圖上，第三階段一起修。
 - [ ] 部署流程不會自動跑測試，推上 `main` 前要自己跑 `npx vitest run`。
 
 ### 需要使用者自己處理

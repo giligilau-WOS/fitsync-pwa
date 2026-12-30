@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, SlidersHorizontal } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
 import {
   AppSettings,
   BodyMetricEntry,
@@ -67,24 +67,21 @@ import { UpdateBanner } from './components/UpdateBanner';
 import { Toast, ToastMessage } from './components/Toast';
 import { applyTheme } from './utils/theme';
 import { SyncStatus, TodayPage } from './pages/TodayPage';
-import { WorkoutPage } from './pages/WorkoutPage';
 import { StrengthPage } from './pages/StrengthPage';
-import { WorkoutDraft } from './utils/workout';
+import { DataPage } from './pages/DataPage';
+import { DataTab } from './utils/insights';
+import { WorkoutDraft, shortName } from './utils/workout';
 import { restedMusclesText } from './utils/today';
 import { localDateString } from './utils/localDate';
-import { ScaleAndScanPage } from './pages/ScaleAndScanPage';
-import { DietPage } from './pages/DietPage';
-import { CrossAnalysisPage } from './pages/CrossAnalysisPage';
 import { SettingsModal } from './components/SettingsModal';
 
 type View = 'day' | 'data' | 'workout';
-type DataTab = 'analysis' | 'body' | 'diet' | 'move';
 
 const DATA_TABS: { key: DataTab; label: string }[] = [
-  { key: 'analysis', label: '分析' },
-  { key: 'body', label: '體重' },
-  { key: 'diet', label: '飲食' },
-  { key: 'move', label: '運動' },
+  { key: 'main', label: '重點' },
+  { key: 'body', label: '身體' },
+  { key: 'food', label: '飲食' },
+  { key: 'training', label: '訓練' },
 ];
 
 const TAB_OF: Record<PendingSyncItem['type'], string> = {
@@ -108,7 +105,9 @@ const newWaterTapId = () => `w_${Date.now()}_${Math.random().toString(36).slice(
 
 export function App() {
   const [view, setView] = useState<View>('day');
-  const [dataTab, setDataTab] = useState<DataTab>('analysis');
+  const [dataTab, setDataTab] = useState<DataTab>('main');
+  /** Day opened from the data pages; null = today. */
+  const [firstDay, setFirstDay] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [bodyMetrics, setBodyMetrics] = useState<BodyMetricEntry[]>(() => loadBodyMetrics());
@@ -154,6 +153,7 @@ export function App() {
   useEffect(() => applyTheme(settings.theme), [settings.theme]);
 
   const openView = (next: View) => {
+    setFirstDay(null);
     setView(next);
     window.scrollTo({ top: 0 });
   };
@@ -579,18 +579,16 @@ export function App() {
     openWorkout(draft.date);
   };
 
-  const latestWeightKg =
-    bodyMetrics.length > 0
-      ? [...bodyMetrics].sort((a, b) => b.date.localeCompare(a.date))[0].weightKg
-      : 0;
-
-  const records = {
-    body: bodyMetrics,
-    diet: dietEntries,
-    water: waterEntries,
-    cardio: cardioEntries,
-    strength: strengthSets,
-  };
+  const records = useMemo(
+    () => ({
+      body: bodyMetrics,
+      diet: dietEntries,
+      water: waterEntries,
+      cardio: cardioEntries,
+      strength: strengthSets,
+    }),
+    [bodyMetrics, dietEntries, waterEntries, cardioEntries, strengthSets],
+  );
   const bodyActions = withUndo('body', setBodyMetrics, handleAddBodyMetric, (b) => `體重 ${b.weightKg} 公斤`);
   const dietActions = withUndo('diet', setDietEntries, handleAddDiet, (d) => d.foodName);
   const cardioActions = withUndo(
@@ -598,6 +596,13 @@ export function App() {
     setCardioEntries,
     handleAddCardio,
     (c) => `${c.activityType} ${c.durationMin} 分鐘`,
+  );
+
+  const setActions = withUndo(
+    'strength',
+    setStrengthSets,
+    (s) => handleAddStrengthSets([s]),
+    (s) => `${shortName(s.exerciseName)}第 ${s.setNumber} 組`,
   );
 
   const canUpload = Boolean(settings.spreadsheetId.trim() && settings.googleClientId.trim());
@@ -654,7 +659,7 @@ export function App() {
               : 'safe-pt sticky top-0 z-30 border-b border-borderSubtle bg-canvas'
           }
         >
-          <div className={view === 'data' ? 'mx-auto max-w-4xl px-4 pb-2.5 pt-1' : ''}>
+          <div className={view === 'data' ? 'mx-auto max-w-[560px] px-4 pb-2.5 pt-1' : ''}>
               <div className="flex items-center gap-1.5">
                 <Segments
                   label="頁面"
@@ -679,10 +684,7 @@ export function App() {
                     label="進階數據的分類"
                     options={DATA_TABS}
                     value={dataTab}
-                    onChange={(tab) => {
-                      setDataTab(tab);
-                      window.scrollTo({ top: 0 });
-                    }}
+                    onChange={setDataTab}
                   />
                 </div>
               )}
@@ -697,12 +699,14 @@ export function App() {
             sync={sync}
             onSync={handleSyncNow}
             onOpenSettings={() => setSettingsOpen(true)}
-            onOpenData={() => openView('data')}
-            onOpenWorkout={openWorkout}
-            onOpenWorkoutHistory={() => {
-              setDataTab('move');
+            firstDay={firstDay}
+            onOpenData={() => {
+              setDataTab('main');
               openView('data');
             }}
+            onOpenWorkout={openWorkout}
+            onSaveSet={setActions.save}
+            onDeleteSet={setActions.remove}
             onAddWater={(date, time, ml) => {
               const tap = handleAddWater(date, time, ml);
               if (tap) notify(`記好了：${waterName(tap)}`, () => handleRemoveWater(tap));
@@ -729,65 +733,20 @@ export function App() {
         )}
 
         {view !== 'day' && (
-          <main className="mx-auto max-w-4xl px-4 pb-10 pt-4">
-            {dataTab === 'move' && (
-              <WorkoutPage
-                key={resetCount}
-                strengthSets={strengthSets}
-                onOpenWorkout={() => openWorkout(localDateString())}
-                onChangeStrength={(before, after) =>
-                  changeRecord('strength', setStrengthSets, before, after)
-                }
-                cardioEntries={cardioEntries}
-                onAddCardio={handleAddCardio}
-                onChangeCardio={(before, after) =>
-                  changeRecord('cardio', setCardioEntries, before, after)
-                }
-              />
-            )}
-
-            {view === 'data' && dataTab === 'diet' && (
-              <DietPage
-                dietEntries={dietEntries}
-                waterEntries={waterEntries}
-                dailyCalorieGoal={settings.dailyCalorieGoal}
-                dailyProteinGoalG={settings.dailyProteinGoalG}
-                latestWeightKg={latestWeightKg}
-                onAddDiet={handleAddDiet}
-                onChangeDiet={(before, after) => changeRecord('diet', setDietEntries, before, after)}
-                onAddWater={handleAddWater}
-                onRemoveWater={handleRemoveWater}
-                onRefresh={handleSyncNow}
-                isSyncing={isSyncing}
-              />
-            )}
-
-            {view === 'data' && dataTab === 'body' && (
-              <ScaleAndScanPage
-                bodyMetrics={bodyMetrics}
-                heightCm={settings.heightCm}
-                onAddBodyMetric={handleAddBodyMetric}
-                onChangeBodyMetric={(before, after) =>
-                  changeRecord('body', setBodyMetrics, before, after)
-                }
-                onImportBodyMetrics={handleImportBodyMetrics}
-                onOpenSettings={() => setSettingsOpen(true)}
-              />
-            )}
-
-            {view === 'data' && dataTab === 'analysis' && (
-              <CrossAnalysisPage
-                bodyMetrics={bodyMetrics}
-                cardioEntries={cardioEntries}
-                strengthSets={strengthSets}
-                dietEntries={dietEntries}
-                targetWeightKg={settings.targetWeightKg}
-                targetBodyFatPct={settings.targetBodyFatPct}
-                heightCm={settings.heightCm}
-                weeklySetGoalMin={settings.weeklySetGoalMin}
-                weeklySetGoalMax={settings.weeklySetGoalMax}
-              />
-            )}
+          <main className="mx-auto max-w-[560px] px-[18px] pb-10 pt-4">
+            <DataPage
+              tab={dataTab}
+              onTab={setDataTab}
+              records={records}
+              settings={settings}
+              onOpenDay={(date) => {
+                openView('day');
+                setFirstDay(date === localDateString() ? null : date);
+              }}
+              onOpenWorkout={() => openWorkout(localDateString())}
+              onImportBody={handleImportBodyMetrics}
+              onMessage={notify}
+            />
           </main>
         )}
       </div>

@@ -5,6 +5,7 @@ import {
   BodyMetricEntry,
   CardioEntry,
   DietEntry,
+  StrengthSetEntry,
   WaterTap,
   normalizeTime,
   waterGoalMl,
@@ -15,8 +16,7 @@ import { groupSets, setText, shortName } from '../utils/workout';
 import {
   localDateString,
   localTimeString,
-  useDateFollowingToday,
-} from '../utils/localDate';
+  useDateFollowingToday, monthDay, shiftDay } from '../utils/localDate';
 import { estimateHeightM } from '../utils/advancedMetrics';
 import { buildBodyEntry } from '../utils/bodyEntry';
 import {
@@ -34,6 +34,7 @@ import { WaterSheet } from '../components/record/WaterSheet';
 import { WeightInput, WeightSheet } from '../components/record/WeightSheet';
 import { MealInput, MealSheet } from '../components/record/MealSheet';
 import { MoveInput, MoveSheet } from '../components/record/MoveSheet';
+import { SetSheet } from '../components/workout/SetSheet';
 
 export interface SyncStatus {
   busy: boolean;
@@ -49,6 +50,8 @@ export interface SyncStatus {
 }
 
 interface TodayPageProps {
+  /** Day to start on; null = today. */
+  firstDay: string | null;
   records: Records;
   settings: AppSettings;
   sync: SyncStatus;
@@ -57,7 +60,8 @@ interface TodayPageProps {
   onOpenData: () => void;
   /** Opens the workout screen for that day. */
   onOpenWorkout: (date: string) => void;
-  onOpenWorkoutHistory: () => void;
+  onSaveSet: (entry: StrengthSetEntry, before: StrengthSetEntry) => void;
+  onDeleteSet: (entry: StrengthSetEntry) => void;
   onAddWater: (date: string, time: string, ml: number) => void;
   onEditWater: (tap: WaterTap, time: string, ml: number) => void;
   onDeleteWater: (tap: WaterTap) => void;
@@ -73,7 +77,8 @@ type OpenSheet =
   | { kind: 'water'; editing?: WaterTap }
   | { kind: 'weight'; editing?: BodyMetricEntry }
   | { kind: 'meal'; meal?: MainMeal; editing?: DietEntry }
-  | { kind: 'move'; editing?: CardioEntry };
+  | { kind: 'move'; editing?: CardioEntry }
+  | { kind: 'set'; editing: StrengthSetEntry };
 
 const num = (n: number) => Math.round(n).toLocaleString();
 const newId = (prefix: string, date: string, time: string) =>
@@ -95,17 +100,9 @@ function useNow(everyMs: number): number {
   return now;
 }
 
-function shiftDay(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00`);
-  d.setDate(d.getDate() + days);
-  return localDateString(d);
-}
-
-const monthDay = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
-
 export const TodayPage: React.FC<TodayPageProps> = (props) => {
   const { records, settings, sync, onOpenWorkout } = props;
-  const { date, setDate, today } = useDateFollowingToday();
+  const { date, setDate, today } = useDateFollowingToday(props.firstDay);
   const isToday = date === today;
   const yesterday = shiftDay(today, -1);
   const weekday = '日一二三四五六'[new Date(`${date}T00:00:00`).getDay()];
@@ -186,8 +183,8 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
         weightKg: input.weightKg,
         bodyFatPct: input.bodyFatPct || (editing ? 0 : (base?.bodyFatPct ?? 0)),
         skeletalMuscleKg: input.skeletalMuscleKg || (editing ? 0 : (base?.skeletalMuscleKg ?? 0)),
-        waterPct: base?.waterPct ?? 0,
-        bmrKcal: base?.bmrKcal ?? 0,
+        waterPct: input.waterPct || (editing ? 0 : (base?.waterPct ?? 0)),
+        bmrKcal: input.bmrKcal || (editing ? 0 : (base?.bmrKcal ?? 0)),
       },
       heightM,
       base,
@@ -328,19 +325,27 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
               >
                 {block.length > 1 && <b className="text-sm text-onPair">超級組</b>}
                 {block.map((x) => (
-                  <p key={x.exerciseId}>
-                    <b>{shortName(x.exerciseName)}</b>{' '}
-                    <span className="text-mute">{x.sets.map((s) => setText(s, s)).join('、')}</span>
-                  </p>
+                  <div key={x.exerciseId} className="mb-1.5">
+                    <b>{shortName(x.exerciseName)}</b>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {x.sets.map((s) => (
+                        <button
+                          key={s.id}
+                          aria-label={`修改${shortName(x.exerciseName)}第 ${s.setNumber} 組 ${setText(s, s)}`}
+                          onClick={() => setSheet({ kind: 'set', editing: s })}
+                          className={`min-h-[44px] rounded-xl px-3 font-semibold tabular-nums ${
+                            block.length > 1 ? 'bg-canvas' : 'bg-elevated'
+                          }`}
+                        >
+                          {setText(s, s)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
             ))}
-            <button
-              onClick={props.onOpenWorkoutHistory}
-              className="min-h-[44px] rounded-2xl bg-elevated px-3.5 font-bold"
-            >
-              到重訓紀錄修改
-            </button>
+            <p className="text-mute">點一組可以修改或刪除。</p>
           </>
         );
       }
@@ -513,6 +518,20 @@ export const TodayPage: React.FC<TodayPageProps> = (props) => {
           meal={sheet.meal}
           editing={sheet.editing}
           onSave={(input) => saveMeal(input, sheet.editing)}
+          onClose={closeSheet}
+        />
+      )}
+      {sheet?.kind === 'set' && (
+        <SetSheet
+          set={sheet.editing}
+          onSave={(entry) => {
+            props.onSaveSet(entry, sheet.editing);
+            closeSheet();
+          }}
+          onDelete={() => {
+            props.onDeleteSet(sheet.editing);
+            closeSheet();
+          }}
           onClose={closeSheet}
         />
       )}

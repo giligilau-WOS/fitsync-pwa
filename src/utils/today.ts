@@ -301,7 +301,7 @@ export function weekStats(records: Records, settings: AppSettings): WeekStat[] {
               tdee.dietDaysTarget - tdee.dietDaysCount,
             ),
           ),
-      value: num(tdee.trueTdeeKcal ?? 0),
+      value: num(Math.round((tdee.trueTdeeKcal ?? 0) / 10) * 10),
       unit: '大卡',
     },
     {

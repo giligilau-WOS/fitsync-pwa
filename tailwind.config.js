@@ -24,6 +24,10 @@ export default {
         pairOn: token('pair-on'),
         onPair: token('on-pair'),
         rest: token('rest'),
+        // Within the goal.
+        good: token('good'),
+        chartBody: token('chart-body'),
+        chartMove: token('chart-move'),
         // One colour per kind of record. White icons and text sit on these in both themes.
         weight: '#17733f',
         meal: '#b4480a',

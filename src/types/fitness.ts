@@ -368,13 +368,13 @@ export function calculateEffectiveSets(sets: StrengthSetEntry[]): Record<MuscleG
     核心: 0,
   };
 
+  // The sheet can be edited by hand, so a muscle may be one the app does not know.
+  const add = (muscle: MuscleGroup, count: number) => {
+    if (muscle in totals) totals[muscle] = Number((totals[muscle] + count).toFixed(1));
+  };
   for (const s of sets) {
-    totals[s.primaryMuscle] = Number((totals[s.primaryMuscle] + 1).toFixed(1));
-    for (const sec of s.secondaryMuscles) {
-      if (sec !== s.primaryMuscle) {
-        totals[sec] = Number((totals[sec] + 0.5).toFixed(1));
-      }
-    }
+    add(s.primaryMuscle, 1);
+    for (const sec of s.secondaryMuscles) if (sec !== s.primaryMuscle) add(sec, 0.5);
   }
   return totals;
 }

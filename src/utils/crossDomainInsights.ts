@@ -10,7 +10,7 @@ import {
   measuredDelta,
 } from '../types/fitness';
 import { localDateString } from './localDate';
-import { computeAerobicEfficiencySeries, computeRecompSummary } from './advancedMetrics';
+import { computeAerobicEfficiencySeries } from './advancedMetrics';
 import { computeTrend } from './trend';
 
 export const DEFAULT_THRESHOLDS = {
@@ -631,55 +631,4 @@ export function computeTrainingFatigueAndRecovery(
     pushPullAdvice,
     recovery,
   };
-}
-
-/**
- * Generate concise plain-language takeaway bullets for the Overview sub-tab.
- */
-export function buildPlainWeeklySummary(
-  bodyMetrics: BodyMetricEntry[],
-  cardioEntries: CardioEntry[],
-  strengthSets: StrengthSetEntry[],
-  dietEntries: DietEntry[],
-  targetWeightKg: number,
-  targetBodyFatPct: number,
-  heightCm?: number,
-  today?: string,
-): string[] {
-  const bullets: string[] = [];
-  const recomp = computeRecompSummary(bodyMetrics, targetWeightKg, targetBodyFatPct, heightCm);
-  const tdee = computeTrueTdeeInsight(bodyMetrics, dietEntries, cardioEntries);
-  const fatigue = computeTrainingFatigueAndRecovery(strengthSets, cardioEntries, today);
-  const eating = computeEatingWindowAnalysis(dietEntries, bodyMetrics, today);
-
-  if (recomp.hasMultiDayTrend) {
-    bullets.push(
-      `體重週變化 ${recomp.weeklyWeightRateKg} kg（${recomp.weeklyWeightRatePct}%），` +
-        (recomp.fatLossQualityPct !== null
-          ? `減重純脂肪比例約 ${recomp.fatLossQualityPct}%。`
-          : '持續追蹤可觀察減脂純度。'),
-    );
-  } else if (recomp.hasData) {
-    bullets.push('已開始累積體組成數據，滿 7 天後自動顯示減重速率與達標預測。');
-  }
-
-  if (tdee.ready && tdee.trueTdeeKcal !== null) {
-    bullets.push(`真實 TDEE 反推約 ${tdee.trueTdeeKcal.toLocaleString()} kcal/天。`);
-  }
-
-  if (fatigue.pushPullRatio !== null) {
-    bullets.push(`近 7 日胸肩/背推拉比 ${fatigue.pushPullRatio}：${fatigue.pushPullAdvice}`);
-  }
-
-  if (eating.hasData) {
-    bullets.push(
-      `平均進食視窗 ${eating.avgWindowHours} 小時（≤10h 達標 ${eating.goalMetDays}/${eating.daysAnalyzed} 天）。`,
-    );
-  }
-
-  if (bullets.length === 0) {
-    bullets.push('尚未累積足夠資料，同步 Google Sheet 後將自動產生個人化週報洞察。');
-  }
-
-  return bullets.slice(0, 4);
 }

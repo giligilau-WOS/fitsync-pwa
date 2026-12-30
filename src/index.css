@@ -25,6 +25,9 @@
   --pair-on: 224 209 255;
   --on-pair: 84 42 158;
   --rest: 217 236 255;
+  --good: 213 238 220;
+  --chart-body: 23 115 63;
+  --chart-move: 106 59 192;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -48,6 +51,9 @@
     --pair-on: 72 52 124;
     --on-pair: 207 187 255;
     --rest: 18 48 74;
+    --good: 30 66 44;
+    --chart-body: 53 167 108;
+    --chart-move: 150 112 232;
   }
 }
 :root[data-theme='dark'] {
@@ -71,6 +77,9 @@
   --pair-on: 72 52 124;
   --on-pair: 207 187 255;
   --rest: 18 48 74;
+  --good: 30 66 44;
+  --chart-body: 53 167 108;
+  --chart-move: 150 112 232;
 }
 
 @layer base {
@@ -136,4 +145,16 @@
 .sheet-scroll {
   -webkit-overflow-scrolling: touch;
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
+}
+
+/* Cards opened from the overview stop below the fixed header. */
+.data-anchor {
+  scroll-margin-top: calc(max(env(safe-area-inset-top, 0px), 8px) + 131px);
+}
+
+/* Headlines break after punctuation, not in the middle of a Chinese word. */
+.headline {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
